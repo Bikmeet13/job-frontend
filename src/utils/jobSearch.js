@@ -29,3 +29,14 @@ export const jobRelevanceScore = (job, query, location) => {
   if (posted > Date.now() - 7 * 24 * 60 * 60 * 1000) score += 3;
   return score;
 };
+
+export const isPostedWithin = (job, days, now = Date.now()) => {
+  if (!days) return true;
+  const posted = new Date(job.posted_at || job.postedAt || job.created_at || job.created || 0).getTime();
+  return Number.isFinite(posted) && posted >= Number(now) - Number(days) * 24 * 60 * 60 * 1000;
+};
+
+export const isMarketlenceApply = (job) => {
+  const method = String(job.application_method || "").toLowerCase();
+  return ["manage", "email", "marketlence_email"].includes(method) || !(job.apply_link || job.applyLink);
+};

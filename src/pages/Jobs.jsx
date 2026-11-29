@@ -35,7 +35,7 @@ import PremiumResourceAccess from "../components/PremiumResourceAccess";
 import { COUNTRIES, COUNTRY_NAMES } from "../data/countries";
 import { VISA_SPONSORSHIP_RESOURCES } from "../data/visaSponsorshipResources";
 import toast from "react-hot-toast";
-import { jobRelevanceScore, matchesJobSearch } from "../utils/jobSearch";
+import { isMarketlenceApply, isPostedWithin, jobRelevanceScore, matchesJobSearch } from "../utils/jobSearch";
 
 const VISA_PREVIEW_DURATION_MS = 1 * 60 * 1000;
 const VISA_DESTINATIONS = [
@@ -101,6 +101,9 @@ const [jobCategoryFilter, setJobCategoryFilter] = useState(
   localStorage.getItem("jobCategory") || "Private"
 );
 const [sortFilter, setSortFilter] = useState("relevance");
+const [datePostedFilter, setDatePostedFilter] = useState("");
+const [applicationTypeFilter, setApplicationTypeFilter] = useState("");
+const [resultPage, setResultPage] = useState({ signature: "", limit: 20 });
 const [alertBusy, setAlertBusy] = useState(false);
 const [alertedSearchSignature, setAlertedSearchSignature] = useState("");
 const [hasPremiumResourceAccess, setHasPremiumResourceAccess] = useState(false);
@@ -605,6 +608,8 @@ localStorage.setItem(
           : true
       )
       .filter(matchesSector)
+      .filter((job) => isPostedWithin(job, datePostedFilter))
+      .filter((job) => !applicationTypeFilter || (applicationTypeFilter === "marketlence" ? isMarketlenceApply(job) : !isMarketlenceApply(job)))
    : [];
 
   const visibleExternalJobs = externalJobs.filter((job) => {
@@ -619,7 +624,9 @@ localStorage.setItem(
     const locationMatch = !locationFilter || String(job.location || "").toLowerCase().includes(locationFilter.toLowerCase());
     const experienceMatch = !experienceFilter || String(job.experience || "").toLowerCase().includes(experienceFilter.toLowerCase());
     const salaryMatch = !salaryFilter || String(job.salary || "").toLowerCase().includes(salaryFilter.toLowerCase());
-    return externalCountryMatch && categoryMatch && modeMatch && searchMatch && locationMatch && experienceMatch && salaryMatch;
+    const dateMatch = isPostedWithin(job, datePostedFilter);
+    const applicationMatch = !applicationTypeFilter || (applicationTypeFilter === "marketlence" ? isMarketlenceApply(job) : !isMarketlenceApply(job));
+    return externalCountryMatch && categoryMatch && modeMatch && searchMatch && locationMatch && experienceMatch && salaryMatch && dateMatch && applicationMatch;
   });
 
   const getPostedTime = (job) => {
@@ -678,13 +685,18 @@ localStorage.setItem(
     jobCategoryFilter !== "Private" && `Sector: ${jobCategoryFilter || "All"}`,
     experienceFilter && `Experience: ${experienceFilter}`,
     salaryFilter && `Salary: ${salaryFilter}`,
+    datePostedFilter && `Posted: ${datePostedFilter === "1" ? "24 hours" : `${datePostedFilter} days`}`,
+    applicationTypeFilter && `Apply: ${applicationTypeFilter === "marketlence" ? "On MarketLence" : "Company site"}`,
     sortFilter !== "relevance" && `Sort: ${sortFilter === "deadline" ? "Closing soon" : sortFilter === "oldest" ? "Oldest" : "Newest"}`,
   ].filter(Boolean);
+  const resultSignature = JSON.stringify([visaViewActive, search, country, locationFilter, modeFilter, jobCategoryFilter, experienceFilter, salaryFilter, sortFilter, datePostedFilter, applicationTypeFilter, visaCountryFilter, visaTitleFilter, visaCityFilter]);
+  const visibleResultLimit = resultPage.signature === resultSignature ? resultPage.limit : 20;
+  const displayedJobs = visibleJobs.slice(0, visibleResultLimit);
   const currentSearchSignature = JSON.stringify([search, locationFilter, experienceFilter, modeFilter, jobCategoryFilter, salaryFilter]);
   const searchAlertActive = alertedSearchSignature === currentSearchSignature;
   const resetJobFilters = () => {
     setSearch(""); setCountry("in"); setLocationFilter(""); setModeFilter("");
-    setJobCategoryFilter("Private"); setExperienceFilter(""); setSalaryFilter(""); setSortFilter("relevance");
+    setJobCategoryFilter("Private"); setExperienceFilter(""); setSalaryFilter(""); setSortFilter("relevance"); setDatePostedFilter(""); setApplicationTypeFilter("");
   };
   const createAlertForSearch = async () => {
     if (!token || role !== "user") {
@@ -1244,7 +1256,7 @@ localStorage.removeItem("profilePic");
       : "border-white/80 bg-white/95"
   }`}
 >
-<div className="grid gap-4 md:grid-cols-6 xl:grid-cols-7">
+<div className="grid gap-4 md:grid-cols-2 xl:grid-cols-7">
 <select
   value={country}
   onChange={(e) => setCountry(e.target.value)}
@@ -1317,6 +1329,20 @@ localStorage.removeItem("profilePic");
 }`}
   />
 
+  <select value={datePostedFilter} onChange={(event) => setDatePostedFilter(event.target.value)} className={`p-4 rounded-2xl border shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 ${darkMode ? "bg-gray-800 text-white border-gray-700" : "bg-white text-black border-gray-300"}`}>
+    <option value="">Any date</option>
+    <option value="1">Past 24 hours</option>
+    <option value="3">Past 3 days</option>
+    <option value="7">Past week</option>
+    <option value="30">Past month</option>
+  </select>
+
+  <select value={applicationTypeFilter} onChange={(event) => setApplicationTypeFilter(event.target.value)} className={`p-4 rounded-2xl border shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 ${darkMode ? "bg-gray-800 text-white border-gray-700" : "bg-white text-black border-gray-300"}`}>
+    <option value="">All application types</option>
+    <option value="marketlence">Apply on MarketLence</option>
+    <option value="company">Apply on company site</option>
+  </select>
+
   </div>
   </div>
 
@@ -1342,9 +1368,9 @@ localStorage.removeItem("profilePic");
 
         ) : (
 
-          <div className="grid grid-cols-1 gap-5 md:grid-cols-2 md:gap-8">
+          <><div className="grid grid-cols-1 gap-5 md:grid-cols-2 md:gap-8">
 
-           {visibleJobs.map((job) => {
+           {displayedJobs.map((job) => {
             const appId = localStorage.getItem(`app_${job.id}`);
 
   // ✅ DEBUG HERE (clean way)
@@ -1608,6 +1634,7 @@ const data = await res.json();
 })}
 
           </div>
+          {displayedJobs.length < visibleJobs.length && <div className="mt-8 text-center"><p className={`mb-3 text-sm font-semibold ${darkMode ? "text-slate-300" : "text-slate-600"}`}>Showing {displayedJobs.length} of {visibleJobs.length} jobs</p><button type="button" onClick={() => setResultPage({ signature: resultSignature, limit: visibleResultLimit + 20 })} className="rounded-2xl bg-slate-900 px-7 py-3.5 font-black text-white shadow-lg transition hover:-translate-y-0.5 hover:bg-blue-700">Load 20 more jobs</button></div>}</>
 
         )}
 
