@@ -35,6 +35,7 @@ import PremiumResourceAccess from "../components/PremiumResourceAccess";
 import { COUNTRIES, COUNTRY_NAMES } from "../data/countries";
 import { VISA_SPONSORSHIP_RESOURCES } from "../data/visaSponsorshipResources";
 import toast from "react-hot-toast";
+import { jobRelevanceScore, matchesJobSearch } from "../utils/jobSearch";
 
 const VISA_PREVIEW_DURATION_MS = 1 * 60 * 1000;
 const VISA_DESTINATIONS = [
@@ -99,7 +100,9 @@ const [salaryFilter, setSalaryFilter] = useState("");
 const [jobCategoryFilter, setJobCategoryFilter] = useState(
   localStorage.getItem("jobCategory") || "Private"
 );
-const [sortFilter, setSortFilter] = useState("newest");
+const [sortFilter, setSortFilter] = useState("relevance");
+const [alertBusy, setAlertBusy] = useState(false);
+const [alertedSearchSignature, setAlertedSearchSignature] = useState("");
 const [hasPremiumResourceAccess, setHasPremiumResourceAccess] = useState(false);
 const [showPremiumResourceCheckout, setShowPremiumResourceCheckout] = useState(false);
 const [premiumReferralMode, setPremiumReferralMode] = useState(false);
@@ -569,14 +572,11 @@ localStorage.setItem(
     return category !== "government";
   };
 
-  const searchTerms = search.toLowerCase().split(",").map((term) => term.trim()).filter(Boolean);
   const filteredJobs = Array.isArray(jobs)
   ? jobs
       .filter(internalJobMatchesCountry)
       .filter(governmentJobMatchesState)
-      .filter((job) =>
-        searchTerms.length ? searchTerms.some((term) => job.title.toLowerCase().includes(term)) : true
-      )
+      .filter((job) => matchesJobSearch(job, search))
       .filter((job) =>
         locationFilter
           ? String(job.location || "")
@@ -615,7 +615,11 @@ localStorage.setItem(
     // External feeds do not provide reliable visa-sponsorship information, so they
     // must not appear when a user specifically asks for sponsored roles.
     const modeMatch = !modeFilter || job.mode === modeFilter;
-    return externalCountryMatch && categoryMatch && modeMatch;
+    const searchMatch = matchesJobSearch(job, search);
+    const locationMatch = !locationFilter || String(job.location || "").toLowerCase().includes(locationFilter.toLowerCase());
+    const experienceMatch = !experienceFilter || String(job.experience || "").toLowerCase().includes(experienceFilter.toLowerCase());
+    const salaryMatch = !salaryFilter || String(job.salary || "").toLowerCase().includes(salaryFilter.toLowerCase());
+    return externalCountryMatch && categoryMatch && modeMatch && searchMatch && locationMatch && experienceMatch && salaryMatch;
   });
 
   const getPostedTime = (job) => {
@@ -638,6 +642,10 @@ localStorage.setItem(
     if (aPremium !== bPremium) return aPremium ? -1 : 1;
     if (sortFilter === "oldest") return getPostedTime(a) - getPostedTime(b);
     if (sortFilter === "deadline") return getDeadlineTime(a) - getDeadlineTime(b);
+    if (sortFilter === "relevance") {
+      const relevance = jobRelevanceScore(b, search, locationFilter) - jobRelevanceScore(a, search, locationFilter);
+      if (relevance) return relevance;
+    }
     return getPostedTime(b) - getPostedTime(a);
   });
 
@@ -670,11 +678,42 @@ localStorage.setItem(
     jobCategoryFilter !== "Private" && `Sector: ${jobCategoryFilter || "All"}`,
     experienceFilter && `Experience: ${experienceFilter}`,
     salaryFilter && `Salary: ${salaryFilter}`,
-    sortFilter !== "newest" && `Sort: ${sortFilter === "deadline" ? "Closing soon" : "Oldest"}`,
+    sortFilter !== "relevance" && `Sort: ${sortFilter === "deadline" ? "Closing soon" : sortFilter === "oldest" ? "Oldest" : "Newest"}`,
   ].filter(Boolean);
+  const currentSearchSignature = JSON.stringify([search, locationFilter, experienceFilter, modeFilter, jobCategoryFilter, salaryFilter]);
+  const searchAlertActive = alertedSearchSignature === currentSearchSignature;
   const resetJobFilters = () => {
     setSearch(""); setCountry("in"); setLocationFilter(""); setModeFilter("");
-    setJobCategoryFilter("Private"); setExperienceFilter(""); setSalaryFilter(""); setSortFilter("newest");
+    setJobCategoryFilter("Private"); setExperienceFilter(""); setSalaryFilter(""); setSortFilter("relevance");
+  };
+  const createAlertForSearch = async () => {
+    if (!token || role !== "user") {
+      toast("Sign in with a candidate account to create this alert.");
+      navigate("/signup", { state: { source: "search-alert", from: "/jobs" } });
+      return;
+    }
+    if (![search, locationFilter, experienceFilter, modeFilter, jobCategoryFilter].some((value) => String(value || "").trim())) {
+      toast("Add a job title, skill, location, or filter before creating an alert.");
+      return;
+    }
+    setAlertBusy(true);
+    try {
+      await axios.put("https://humorous-fulfillment-production-1f5e.up.railway.app/api/candidate/job-alerts", {
+        emailEnabled: true,
+        frequency: "daily",
+        preferredLocations: locationFilter,
+        preferredCategories: jobCategoryFilter,
+        preferredTitles: search,
+        minSalary: salaryFilter,
+        experience: experienceFilter,
+        workModes: modeFilter,
+        jobTypes: "",
+      }, { headers: { Authorization: `Bearer ${token}` } });
+      setAlertedSearchSignature(currentSearchSignature);
+      toast.success("Daily alert created for this search.");
+    } catch (error) {
+      toast.error(error.response?.data?.error || "Could not create this job alert.");
+    } finally { setAlertBusy(false); }
   };
 
     useEffect(() => {
@@ -1260,6 +1299,7 @@ localStorage.removeItem("profilePic");
         : "bg-white text-black border-gray-300"
     }`}
   >
+    <option value="relevance">Best match</option>
     <option value="newest">Newest posted</option>
     <option value="oldest">Oldest posted</option>
     <option value="deadline">Closing soon</option>
@@ -1284,7 +1324,7 @@ localStorage.removeItem("profilePic");
 
 <div className="mt-3 flex flex-wrap items-center justify-between gap-3 px-1">
   <p className={`text-sm font-semibold ${darkMode ? "text-slate-300" : "text-slate-600"}`}>{visibleJobs.length} {visibleJobs.length === 1 ? "job" : "jobs"} found{visaViewActive ? " in Visa Jobs" : ""}{visaShowingGlobalFallback ? " · worldwide opportunities shown while this destination refreshes" : ""}</p>
-  {!visaViewActive && activeFilterLabels.length > 0 && <div className="flex flex-wrap items-center justify-end gap-2"><span className={`text-xs font-bold ${darkMode ? "text-slate-400" : "text-slate-500"}`}>Active:</span>{activeFilterLabels.map((label) => <span key={label} className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${darkMode ? "border-slate-700 bg-slate-800 text-slate-200" : "border-slate-200 bg-slate-50 text-slate-700"}`}>{label}</span>)}<button type="button" onClick={resetJobFilters} className="rounded-full px-2.5 py-1 text-xs font-black text-blue-700 hover:bg-blue-50">Clear all</button></div>}
+  {!visaViewActive && <div className="flex flex-wrap items-center justify-end gap-2">{activeFilterLabels.length > 0 && <><span className={`text-xs font-bold ${darkMode ? "text-slate-400" : "text-slate-500"}`}>Active:</span>{activeFilterLabels.map((label) => <span key={label} className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${darkMode ? "border-slate-700 bg-slate-800 text-slate-200" : "border-slate-200 bg-slate-50 text-slate-700"}`}>{label}</span>)}<button type="button" onClick={resetJobFilters} className="rounded-full px-2.5 py-1 text-xs font-black text-blue-700 hover:bg-blue-50">Clear all</button></>}<button type="button" disabled={alertBusy || searchAlertActive} onClick={createAlertForSearch} className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-black transition ${searchAlertActive ? "bg-emerald-100 text-emerald-800" : "bg-blue-600 text-white shadow hover:bg-blue-700"} disabled:cursor-default`}><BellRing size={15}/>{alertBusy ? "Creating alert…" : searchAlertActive ? "Alert created" : "Create alert for this search"}</button></div>}
 </div>
 
       {/* 📋 Job List */}
