@@ -3956,12 +3956,12 @@ app.get("/api/fix-jobs", async (req, res) => {
 
 });
 
-app.get("/api/applications/check", async (req, res) => {
-  const { jobId, email } = req.query;
+app.get("/api/applications/check", verifyToken, async (req, res) => {
+  const { jobId } = req.query;
   try {
     const result = await db.query(
-      "SELECT * FROM applications WHERE jobid = $1 AND email = $2",
-      [jobId, email]
+      "SELECT id FROM applications WHERE jobid = $1 AND (candidate_user_id = $2 OR (candidate_user_id IS NULL AND LOWER(email) = LOWER($3))) AND status <> 'Withdrawn' LIMIT 1",
+      [jobId, req.user.id, req.user.email]
     );
 
     res.json({ applied: result.rows.length > 0 });

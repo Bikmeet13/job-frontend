@@ -36,6 +36,7 @@ import { COUNTRIES, COUNTRY_NAMES } from "../data/countries";
 import { VISA_SPONSORSHIP_RESOURCES } from "../data/visaSponsorshipResources";
 import toast from "react-hot-toast";
 import { isMarketlenceApply, isPostedWithin, jobRelevanceScore, matchesJobSearch } from "../utils/jobSearch";
+import { applicationsByJob } from "../utils/applicationState";
 
 const VISA_PREVIEW_DURATION_MS = 1 * 60 * 1000;
 const VISA_DESTINATIONS = [
@@ -120,15 +121,13 @@ const [visaCountryFilter, setVisaCountryFilter] = useState("all");
 const [visaTitleFilter, setVisaTitleFilter] = useState("");
 const [visaCityFilter, setVisaCityFilter] = useState("");
 
-const [appliedJobs, setAppliedJobs] = useState([]);
-  
   const [selectedJob, setSelectedJob] = useState(null);
   const [showContactDetails, setShowContactDetails] = useState(false);
   const [loading, setLoading] = useState(true);
   const [darkMode, setDarkMode] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [headerSearchOpen, setHeaderSearchOpen] = useState(false);
-  const [appliedMap, setAppliedMap] = useState({});
+  const [appliedApplicationMap, setAppliedApplicationMap] = useState({});
   const [locating, setLocating] = useState(false);
 const [country, setCountry] = useState("in");
 
@@ -728,48 +727,16 @@ localStorage.setItem(
     } finally { setAlertBusy(false); }
   };
 
-    useEffect(() => {
-  const checkAppliedJobs = async () => {
-    const email = localStorage.getItem("email"); // 👈 make sure email exists
-
-    if (!email || jobs.length === 0) return;
-
-    for (let job of jobs) {
-      try {
-        const res = await axios.get(
-          "https://humorous-fulfillment-production-1f5e.up.railway.app/api/applications/check",
-          {
-            params: {
-              jobId: job.id,
-              email: email
-            }
-          }
-        );
-
-        setAppliedMap(prev => ({
-          ...prev,
-          [job.id]: res.data.applied
-        }));
-
-      } catch (err) {
-        console.log(err);
-      }
-    }
-  };
-
-  checkAppliedJobs();
-}, [jobs]);
-
 useEffect(() => {
-  const appliedJobs = JSON.parse(localStorage.getItem("appliedJobs") || "[]");
-
-  const map = {};
-  appliedJobs.forEach(id => {
-    map[id] = true;
-  });
-
-  setAppliedMap(map);
-}, []);
+  if (!token || role !== "user") return;
+  let active = true;
+  axios.get("https://humorous-fulfillment-production-1f5e.up.railway.app/api/applications", {
+    headers: { Authorization: `Bearer ${token}` },
+  }).then(({ data }) => {
+    if (active) setAppliedApplicationMap(applicationsByJob(Array.isArray(data) ? data : []));
+  }).catch(() => {});
+  return () => { active = false; };
+}, [role, token]);
 
 
 if (loading) {
@@ -1371,11 +1338,8 @@ localStorage.removeItem("profilePic");
           <><div className="grid grid-cols-1 gap-5 md:grid-cols-2 md:gap-8">
 
            {displayedJobs.map((job) => {
-            const appId = localStorage.getItem(`app_${job.id}`);
-
-  // ✅ DEBUG HERE (clean way)
-  console.log("Job ID:", job.id);
-  console.log("Is Saved:", savedJobs.includes(job.id));
+  const applicationRecord = appliedApplicationMap[String(job.id)];
+  const appId = applicationRecord?.id || localStorage.getItem(`app_${job.id}`);
 
   const completed = localStorage.getItem(`done_${job.id}`);
   const applicationEnabled = job.apply_enabled !== false && job.applyEnabled !== false;
@@ -1448,6 +1412,8 @@ localStorage.removeItem("profilePic");
                 {/* 🏷️ Tags */}
                 <div className="mt-5 flex flex-wrap gap-2">
 
+                  {applicationRecord && <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-black text-emerald-800 ring-1 ring-emerald-200">✓ {applicationRecord.status || "Applied"}</span>}
+
                   <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-zinc-900">
                     {job.type || "Full-time"}
                   </span>
@@ -1473,7 +1439,7 @@ localStorage.removeItem("profilePic");
     }}
     className="glass-job-action glass-job-primary mt-6 w-full px-4 py-3 font-bold transition-all duration-300"
 >
-    Start Interview 🚀
+    Continue application
   </button>
 ) : job.applyLink && job.application_method !== "marketlence_email" ? (
   <button onClick={(event) => { event.stopPropagation(); if (!token || role !== "user") return navigate("/login", { state: { from: `/jobs/${job.job_slug || job.id}` } }); navigate(`/jobs/${job.job_slug || job.id}`, { state: { job } }); }} className="glass-job-action glass-job-official mt-6 flex w-full cursor-pointer items-center justify-center px-4 py-3 font-bold transition-all duration-300">
@@ -1539,8 +1505,6 @@ localStorage.removeItem("profilePic");
 )
     })
       .then(() => {
-        toast.success("Job saved ❤️");
-
         // ✅ update UI state
         setSavedJobs((prev) => [...prev, job.id]);
       })
