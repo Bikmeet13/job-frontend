@@ -58,6 +58,7 @@ const { priceVisaPlan } = require("./services/visaPromotion");
 const { getCandidateDashboardStats } = require("./services/candidateDashboard");
 const { getVisibleApplications } = require("./services/applicationVisibility");
 const { normalizeJobReportReason, normalizeJobReportStatus } = require("./services/jobReports");
+const { normalizeSavedJobTarget } = require("./services/savedJobs");
 
 const resend = new Resend(process.env.RESEND_API_KEY);
 
@@ -3496,104 +3497,46 @@ app.delete("/api/applications/:id", verifyToken, async (req, res) => {
   }
 });
 
-app.post("/api/save-job", async (req, res) => {
-  const {
-    user_id,
-    job_id,
-    external_job_id,
-    source,
-    title,
-    company,
-    location
-  } = req.body;
-
+app.post("/api/save-job", verifyToken, async (req, res) => {
   try {
-    await db.query(
-  `
-  INSERT INTO saved_jobs
-  (
-    user_id,
-    job_id,
-    external_job_id,
-    source,
-    title,
-    company,
-    location
-  )
-  VALUES ($1,$2,$3,$4,$5,$6,$7)
-  `,
-  [
-    user_id,
-    job_id || null,
-    external_job_id || null,
-    source || "internal",
-    title || null,
-    company || null,
-    location || null
-  ]
-);
-
-    res.send("Job saved ✅");
+    if (req.user.role !== "user") return res.status(403).json({ error: "Candidate access required." });
+    const target = normalizeSavedJobTarget(req.body);
+    if (!target) return res.status(400).json({ error: "Choose a valid job to save." });
+    const result = await db.query(`INSERT INTO saved_jobs (user_id,job_id,external_job_id,source,title,company,location)
+      SELECT $1,$2,$3,$4,$5,$6,$7
+      WHERE NOT EXISTS (SELECT 1 FROM saved_jobs WHERE user_id=$1 AND (($2::int IS NOT NULL AND job_id=$2) OR ($3::text IS NOT NULL AND external_job_id=$3 AND source=$4)))
+      RETURNING *`, [req.user.id, target.jobId, target.externalJobId, target.source, cleanText(req.body.title, 300) || null, cleanText(req.body.company, 200) || null, cleanText(req.body.location, 300) || null]);
+    res.status(result.rows.length ? 201 : 200).json({ message: result.rows.length ? "Job saved" : "Job already saved", saved: true });
   } catch (err) {
     console.log("SAVE JOB ERROR:", err);
-    res.status(500).send("Error saving job");
+    res.status(500).json({ error: "Could not save this job." });
   }
 });
 
-app.get("/api/saved-jobs/:userId", async (req, res) => {
-  const userId = req.params.userId;
-
+app.get("/api/saved-jobs", verifyToken, async (req, res) => {
   try {
-    const result = await db.query(
-      `
-      SELECT *
-      FROM saved_jobs
-      WHERE user_id = $1
-      ORDER BY id DESC
-      `,
-      [userId]
-    );
-
+    const result = await db.query("SELECT * FROM saved_jobs WHERE user_id=$1 ORDER BY id DESC", [req.user.id]);
     res.json(result.rows);
-
   } catch (err) {
     console.log(err);
-    res.status(500).send("Error fetching saved jobs");
+    res.status(500).json({ error: "Could not load saved jobs." });
   }
 });
 
-app.delete("/api/unsave-job", async (req, res) => {
+app.get("/api/saved-jobs/:userId", verifyToken, async (req, res) => {
+  const result = await db.query("SELECT * FROM saved_jobs WHERE user_id=$1 ORDER BY id DESC", [req.user.id]);
+  res.json(result.rows);
+});
+
+app.delete("/api/unsave-job", verifyToken, async (req, res) => {
   try {
-    const {
-      user_id,
-      job_id,
-      external_job_id
-    } = req.body;
-
-    if (external_job_id) {
-      await db.query(
-        `
-        DELETE FROM saved_jobs
-        WHERE user_id = $1
-        AND external_job_id = $2
-        `,
-        [user_id, external_job_id]
-      );
-    } else {
-      await db.query(
-        `
-        DELETE FROM saved_jobs
-        WHERE user_id = $1
-        AND job_id = $2
-        `,
-        [user_id, job_id]
-      );
-    }
-
-    res.send("Job removed from saved ✅");
+    const target = normalizeSavedJobTarget(req.body);
+    if (!target) return res.status(400).json({ error: "Choose a valid saved job." });
+    await db.query("DELETE FROM saved_jobs WHERE user_id=$1 AND (($2::int IS NOT NULL AND job_id=$2) OR ($3::text IS NOT NULL AND external_job_id=$3 AND source=$4))", [req.user.id, target.jobId, target.externalJobId, target.source]);
+    res.json({ message: "Job removed from saved jobs", saved: false });
   } catch (err) {
     console.log(err);
-    res.status(500).send("Error removing saved job");
+    res.status(500).json({ error: "Could not remove this saved job." });
   }
 });
 

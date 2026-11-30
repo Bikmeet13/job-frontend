@@ -1,26 +1,31 @@
 import React, { useEffect, useState } from "react";
 import axios from "axios";
 import { useNavigate } from "react-router-dom";
+import toast from "react-hot-toast";
 
 function SavedJobs() {
   const navigate = useNavigate();
   const [jobs, setJobs] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const token = localStorage.getItem("token");
 
  useEffect(() => {
-  const userId = localStorage.getItem("userId");
+  if (!token || localStorage.getItem("role") !== "user") { navigate("/login", { replace: true }); return; }
+  axios.get("https://humorous-fulfillment-production-1f5e.up.railway.app/api/saved-jobs", { headers: { Authorization: `Bearer ${token}` } })
+    .then((res) => setJobs(Array.isArray(res.data) ? res.data : []))
+    .catch((error) => toast.error(error.response?.data?.error || "Could not load saved jobs."))
+    .finally(() => setLoading(false));
+}, [navigate, token]);
 
-  axios.get(
-    `https://humorous-fulfillment-production-1f5e.up.railway.app/api/saved-jobs/${userId}`
-  )
-    .then((res) => {
-  console.log(
-    JSON.stringify(res.data, null, 2)
-  );
-
-  setJobs(res.data);
-})
-    .catch((err) => console.log(err));
-}, []);
+  const removeSavedJob = async (event, job) => {
+    event.stopPropagation();
+    const payload = job.external_job_id ? { external_job_id: job.external_job_id, source: job.source } : { job_id: job.job_id, source: "internal" };
+    try {
+      await axios.delete("https://humorous-fulfillment-production-1f5e.up.railway.app/api/unsave-job", { data: payload, headers: { Authorization: `Bearer ${token}` } });
+      setJobs((items) => items.filter((item) => item.id !== job.id));
+      toast.success("Removed from saved jobs");
+    } catch (error) { toast.error(error.response?.data?.error || "Could not remove this job."); }
+  };
 
   return (
     <div className="min-h-screen bg-gray-100 p-10">
@@ -49,6 +54,10 @@ function SavedJobs() {
 
       <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
 
+        {loading && <p className="col-span-full rounded-2xl bg-white p-8 text-center font-semibold text-slate-500">Loading your saved jobs…</p>}
+
+        {!loading && jobs.length === 0 && <div className="col-span-full rounded-3xl bg-white p-10 text-center shadow-sm"><h2 className="text-2xl font-black text-slate-900">No saved jobs yet</h2><p className="mt-2 text-slate-600">Save suitable roles while browsing and they will appear here on every device.</p><button onClick={() => navigate("/jobs")} className="mt-5 rounded-xl bg-blue-600 px-5 py-3 font-bold text-white">Browse jobs</button></div>}
+
         {jobs.map((job) => (
 
           <div
@@ -72,35 +81,7 @@ function SavedJobs() {
               📍 {job.location}
             </p>
 <button
- onClick={(e) => {
-  e.stopPropagation();
-  const userId = localStorage.getItem("userId");
-
-  fetch(
-    "https://humorous-fulfillment-production-1f5e.up.railway.app/api/unsave-job",
-    {
-      method: "DELETE",
-      headers: {
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-  user_id: userId,
-  job_id: job.job_id,
-  external_job_id: job.external_job_id
-})
-    }
-  )
-    .then(() => {
-  setJobs((prev) =>
-    prev.filter(
-      (j) =>
-        j.id !== job.id &&
-        j.external_job_id !== job.external_job_id
-    )
-  );
-})
-    .catch((err) => console.log(err));
-}}
+ onClick={(event) => removeSavedJob(event, job)}
 
   className="mt-5 w-full border border-red-500 text-red-500 py-3 rounded-xl hover:bg-red-50 transition"
 >

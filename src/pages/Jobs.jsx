@@ -38,6 +38,7 @@ import toast from "react-hot-toast";
 import { isMarketlenceApply, isPostedWithin, jobRelevanceScore, matchesJobSearch } from "../utils/jobSearch";
 import { applicationsByJob } from "../utils/applicationState";
 import { parseRecentlyViewedJobs, RECENT_JOBS_KEY } from "../utils/recentJobs";
+import { savedJobKey } from "../utils/savedJobs";
 
 const VISA_PREVIEW_DURATION_MS = 1 * 60 * 1000;
 const VISA_DESTINATIONS = [
@@ -446,27 +447,11 @@ useEffect(() => {
 }, []);
 
 useEffect(() => {
-  const userId = localStorage.getItem("userId");
-
-  if (!userId) return;
-
-  fetch(
-    `https://humorous-fulfillment-production-1f5e.up.railway.app/api/saved-jobs/${userId}`
-  )
-    .then((res) => res.json())
-    .then((data) => {
-      console.log("SAVED JOBS:", data);
-
-      // ✅ store only job IDs
-      const ids = data.map(
-  (job) => job.job_id || job.external_job_id
-);
-
-console.log("Saved IDs:", ids);
-      setSavedJobs(ids);
-    })
-    .catch((err) => console.log(err));
-}, []);
+  if (!token || role !== "user") return;
+  axios.get("https://humorous-fulfillment-production-1f5e.up.railway.app/api/saved-jobs", { headers: { Authorization: `Bearer ${token}` } })
+    .then(({ data }) => setSavedJobs((Array.isArray(data) ? data : []).map(savedJobKey)))
+    .catch(() => {});
+}, [role, token]);
 
 useEffect(() => {
   const timer = setTimeout(() => {
@@ -1343,6 +1328,8 @@ localStorage.removeItem("profilePic");
            {displayedJobs.map((job) => {
   const applicationRecord = appliedApplicationMap[String(job.id)];
   const appId = applicationRecord?.id || localStorage.getItem(`app_${job.id}`);
+  const savedKey = savedJobKey(job);
+  const isSaved = savedJobs.includes(savedKey);
 
   const completed = localStorage.getItem(`done_${job.id}`);
   const applicationEnabled = job.apply_enabled !== false && job.applyEnabled !== false;
@@ -1470,52 +1457,33 @@ localStorage.removeItem("profilePic");
                 <button
   className={`w-full rounded-xl py-2.5 text-sm font-semibold transition flex items-center justify-center gap-2
     ${
-      savedJobs.includes(job.id)
+      isSaved
         ? "glass-job-saved"
         : "glass-job-save"
     }`}
-  onClick={(e) => {
+  onClick={async (e) => {
     e.stopPropagation();
-     if (savedJobs.includes(job.id)) return;
-
-    const userId = localStorage.getItem("userId");
-
-    fetch("https://humorous-fulfillment-production-1f5e.up.railway.app/api/save-job", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json"
-      },
-     body: JSON.stringify(
-  job.source
-    ? {
-        user_id: userId,
-        external_job_id: job.id,
-        source: job.source,
-
-        title: job.title,
-        company: job.company,
-        location: job.location
+    if (!token || role !== "user") {
+      toast("Sign in with a candidate account to save jobs.");
+      navigate("/login", { state: { from: `/jobs/${job.job_slug || job.id}` } });
+      return;
+    }
+    const payload = job.source ? { external_job_id: job.id, source: job.source, title: job.title, company: job.company, location: job.location } : { job_id: job.id, source: "internal", title: job.title, company: job.company, location: job.location };
+    try {
+      if (isSaved) {
+        await axios.delete("https://humorous-fulfillment-production-1f5e.up.railway.app/api/unsave-job", { data: payload, headers: { Authorization: `Bearer ${token}` } });
+        setSavedJobs((items) => items.filter((item) => item !== savedKey));
+        toast.success("Removed from saved jobs");
+      } else {
+        await axios.post("https://humorous-fulfillment-production-1f5e.up.railway.app/api/save-job", payload, { headers: { Authorization: `Bearer ${token}` } });
+        setSavedJobs((items) => items.includes(savedKey) ? items : [...items, savedKey]);
+        toast.success("Job saved");
       }
-    : {
-        user_id: userId,
-        job_id: job.id,
-        source: "internal",
-
-        title: job.title,
-        company: job.company,
-        location: job.location
-      }
-)
-    })
-      .then(() => {
-        // ✅ update UI state
-        setSavedJobs((prev) => [...prev, job.id]);
-      })
-      .catch((err) => console.log(err));
+    } catch (error) { toast.error(error.response?.data?.error || "Could not update saved jobs."); }
   }}
 >
   <Heart size={18} />
-  {savedJobs.includes(job.id) ? "Saved ❤️" : "Save Job"}
+  {isSaved ? "Saved · Remove" : "Save Job"}
 </button>
                 </div>
 
