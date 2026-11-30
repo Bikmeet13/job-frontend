@@ -6,6 +6,7 @@ import { useLocation, useNavigate, useParams } from "react-router-dom";
 import FeaturedJobsSection from "../components/FeaturedJobsSection";
 import toast from "react-hot-toast";
 import { Flag, ShieldCheck, X } from "lucide-react";
+import { parseRecentlyViewedJobs, RECENT_JOBS_KEY, rememberRecentlyViewedJob } from "../utils/recentJobs";
 
 const JOBS_API = "https://humorous-fulfillment-production-1f5e.up.railway.app/api/jobs";
 
@@ -44,6 +45,10 @@ function JobDetails() {
   useEffect(() => {
     if (!job) return;
     document.title = `${job.title} at ${job.company} | MarketLence Jobs`;
+    try {
+      const recentJobs = rememberRecentlyViewedJob(parseRecentlyViewedJobs(localStorage.getItem(RECENT_JOBS_KEY)), job);
+      localStorage.setItem(RECENT_JOBS_KEY, JSON.stringify(recentJobs));
+    } catch {}
     if (job.employer_id) {
       const key = localStorage.getItem("mlVisitorKey") || `${Date.now()}-${Math.random()}`;
       localStorage.setItem("mlVisitorKey", key);

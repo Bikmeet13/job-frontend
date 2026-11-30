@@ -37,6 +37,7 @@ import { VISA_SPONSORSHIP_RESOURCES } from "../data/visaSponsorshipResources";
 import toast from "react-hot-toast";
 import { isMarketlenceApply, isPostedWithin, jobRelevanceScore, matchesJobSearch } from "../utils/jobSearch";
 import { applicationsByJob } from "../utils/applicationState";
+import { parseRecentlyViewedJobs, RECENT_JOBS_KEY } from "../utils/recentJobs";
 
 const VISA_PREVIEW_DURATION_MS = 1 * 60 * 1000;
 const VISA_DESTINATIONS = [
@@ -130,6 +131,7 @@ const [visaCityFilter, setVisaCityFilter] = useState("");
   const [appliedApplicationMap, setAppliedApplicationMap] = useState({});
   const [locating, setLocating] = useState(false);
 const [country, setCountry] = useState("in");
+const [recentlyViewedJobs, setRecentlyViewedJobs] = useState(() => parseRecentlyViewedJobs(localStorage.getItem(RECENT_JOBS_KEY)));
 
   useEffect(() => {
     const referralParams = new URLSearchParams(location.search);
@@ -1203,6 +1205,7 @@ localStorage.removeItem("profilePic");
         </label>
         <button type="submit" className="mt-1 inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-7 py-3 font-bold text-white shadow-md transition hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 md:mt-0 md:rounded-full"><Search size={18} aria-hidden="true" /> Search</button>
       </form>
+      {recentlyViewedJobs.length > 0 && <section className={`mx-auto mb-8 max-w-6xl rounded-3xl border p-5 shadow-sm ${darkMode ? "border-slate-700 bg-slate-900" : "border-slate-200 bg-white"}`} aria-labelledby="recently-viewed-title"><div className="flex items-center justify-between gap-3"><div><p className="text-xs font-black uppercase tracking-[.16em] text-blue-600">Continue exploring</p><h2 id="recently-viewed-title" className={`mt-1 text-xl font-black ${darkMode ? "text-white" : "text-slate-950"}`}>Recently viewed jobs</h2></div><button type="button" onClick={() => { localStorage.removeItem(RECENT_JOBS_KEY); setRecentlyViewedJobs([]); }} className="rounded-lg px-3 py-2 text-xs font-black text-slate-500 hover:bg-slate-100">Clear history</button></div><div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{recentlyViewedJobs.slice(0, 4).map((recentJob) => <button key={`${recentJob.source || "internal"}-${recentJob.id}`} type="button" onClick={() => navigate(`/jobs/${recentJob.job_slug || recentJob.id}`)} className={`rounded-2xl border p-4 text-left transition hover:-translate-y-0.5 hover:border-blue-400 hover:shadow-md ${darkMode ? "border-slate-700 bg-slate-800" : "border-slate-200 bg-slate-50/70"}`}><div className="flex items-center gap-2 text-xs font-bold text-blue-600"><Timer size={14}/> Viewed recently</div><h3 className={`mt-2 line-clamp-2 font-black ${darkMode ? "text-white" : "text-slate-950"}`}>{recentJob.title}</h3><p className={`mt-1 truncate text-sm font-semibold ${darkMode ? "text-slate-300" : "text-slate-600"}`}>{recentJob.company}</p><p className={`mt-1 truncate text-xs ${darkMode ? "text-slate-400" : "text-slate-500"}`}>{recentJob.location}</p></button>)}</div></section>}
 <EmploymentNews darkMode={darkMode} />
 
 <section className={`mx-auto mb-8 max-w-6xl overflow-hidden rounded-[2rem] border shadow-xl shadow-indigo-100/40 ${darkMode ? "border-indigo-900 bg-slate-900" : "border-indigo-100 bg-white"}`} aria-label="Global Visa Jobs">
