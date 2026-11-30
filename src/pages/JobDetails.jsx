@@ -4,6 +4,8 @@ import axios from "axios";
 import CompanyLogo from "../components/CompanyLogo";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import FeaturedJobsSection from "../components/FeaturedJobsSection";
+import toast from "react-hot-toast";
+import { Flag, ShieldCheck, X } from "lucide-react";
 
 const JOBS_API = "https://humorous-fulfillment-production-1f5e.up.railway.app/api/jobs";
 
@@ -19,6 +21,10 @@ function JobDetails() {
   const [locationFilter, setLocationFilter] = useState("");
   const [modeFilter, setModeFilter] = useState("");
   const [jobCategory, setJobCategory] = useState("");
+  const [showReport, setShowReport] = useState(false);
+  const [reportReason, setReportReason] = useState("Scam or suspicious");
+  const [reportDetails, setReportDetails] = useState("");
+  const [reportBusy, setReportBusy] = useState(false);
 
   useEffect(() => {
     axios
@@ -111,6 +117,19 @@ function JobDetails() {
     if (job.application_method === "email") window.location.href = `mailto:${applyLink}`;
     else window.open(applyLink, "_blank", "noopener,noreferrer");
   };
+  const submitJobReport = async (event) => {
+    event.preventDefault();
+    if (!requireCandidateLogin()) return;
+    setReportBusy(true);
+    try {
+      const response = await axios.post(`https://humorous-fulfillment-production-1f5e.up.railway.app/api/jobs/${job.id}/report`, { reason: reportReason, details: reportDetails }, { headers: { Authorization: `Bearer ${localStorage.getItem("token")}` } });
+      toast.success(response.data.message);
+      setShowReport(false);
+      setReportDetails("");
+    } catch (error) {
+      toast.error(error.response?.data?.error || "Could not report this job.");
+    } finally { setReportBusy(false); }
+  };
 
   return (
     <div className="min-h-screen bg-slate-100 p-4 md:p-8">
@@ -172,6 +191,7 @@ function JobDetails() {
             )}
 
             {applicationsEnabled && showForm && <div ref={applyFormRef} className="mt-10"><ApplyForm job={job} /></div>}
+            {!job.source && <div className="mt-10 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4"><div className="flex items-start gap-3"><span className="rounded-xl bg-emerald-100 p-2 text-emerald-700"><ShieldCheck size={20}/></span><div><p className="font-bold text-slate-900">Help keep MarketLence Jobs trustworthy</p><p className="mt-1 text-xs text-slate-600">Never pay anyone to secure a job or interview.</p></div></div><button type="button" onClick={() => { if (requireCandidateLogin()) setShowReport(true); }} className="inline-flex items-center gap-2 rounded-xl border border-rose-200 bg-white px-4 py-2.5 text-sm font-bold text-rose-700 hover:bg-rose-50"><Flag size={17}/> Report this job</button></div>}
             <div className="mt-10"><FeaturedJobsSection placement="job-details" limit={4} location={job.location} category={job.job_category || job.jobCategory} title="Featured Opportunities" excludeId={job.id} /></div>
           </main>
 
@@ -190,6 +210,7 @@ function JobDetails() {
           </aside>
         </div>
       </div>
+      {showReport && <div className="fixed inset-0 z-[90] grid place-items-center bg-slate-950/60 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="report-job-title"><form onSubmit={submitJobReport} className="w-full max-w-lg rounded-3xl bg-white p-6 shadow-2xl"><div className="flex items-start justify-between gap-4"><div><p className="text-xs font-black uppercase tracking-[.16em] text-rose-600">Trust & safety</p><h2 id="report-job-title" className="mt-1 text-2xl font-black text-slate-950">Report this job</h2><p className="mt-2 text-sm text-slate-600">Your report is private and will be reviewed by MarketLence moderators.</p></div><button type="button" onClick={() => setShowReport(false)} className="rounded-xl p-2 text-slate-500 hover:bg-slate-100" aria-label="Close report form"><X size={21}/></button></div><label className="mt-5 block text-sm font-bold text-slate-700">Reason<select value={reportReason} onChange={(event) => setReportReason(event.target.value)} className="mt-2 w-full rounded-xl border border-slate-300 p-3 font-medium">{["Scam or suspicious","Misleading information","Expired or no longer available","Duplicate listing","Discriminatory or inappropriate","Other"].map((reason) => <option key={reason}>{reason}</option>)}</select></label><label className="mt-4 block text-sm font-bold text-slate-700">Additional details (optional)<textarea value={reportDetails} onChange={(event) => setReportDetails(event.target.value)} maxLength={1000} placeholder="Tell us what looks wrong. Do not include sensitive personal information." className="mt-2 min-h-28 w-full rounded-xl border border-slate-300 p-3 font-medium"/></label><button disabled={reportBusy} className="mt-5 w-full rounded-xl bg-rose-600 px-5 py-3 font-black text-white hover:bg-rose-700 disabled:opacity-60">{reportBusy ? "Submitting report…" : "Submit confidential report"}</button></form></div>}
     </div>
   );
 }

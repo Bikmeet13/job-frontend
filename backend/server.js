@@ -57,6 +57,7 @@ const {
 const { priceVisaPlan } = require("./services/visaPromotion");
 const { getCandidateDashboardStats } = require("./services/candidateDashboard");
 const { getVisibleApplications } = require("./services/applicationVisibility");
+const { normalizeJobReportReason, normalizeJobReportStatus } = require("./services/jobReports");
 
 const resend = new Resend(process.env.RESEND_API_KEY);
 
@@ -398,6 +399,7 @@ async function ensureApplicationTrackingTables() {
     db.query("ALTER TABLE application_interviews ADD COLUMN IF NOT EXISTS cancelled_by_user_id INTEGER"),
     db.query("ALTER TABLE application_scorecards ADD COLUMN IF NOT EXISTS submitted_at TIMESTAMPTZ"),
     db.query("CREATE TABLE IF NOT EXISTS employment_offers (id SERIAL PRIMARY KEY, application_id INTEGER NOT NULL, employer_id INTEGER NOT NULL, candidate_id INTEGER, jurisdiction_country VARCHAR(120) NOT NULL, jurisdiction_state VARCHAR(160) NOT NULL, job_title VARCHAR(160) NOT NULL, department VARCHAR(120), employment_type VARCHAR(80) NOT NULL, compensation TEXT NOT NULL, currency VARCHAR(12) NOT NULL, joining_date DATE, probation_terms TEXT, notice_terms TEXT, conditions TEXT, employer_terms TEXT NOT NULL, status VARCHAR(40) NOT NULL DEFAULT 'Sent', expires_at TIMESTAMPTZ, candidate_signature VARCHAR(180), candidate_accepted_at TIMESTAMPTZ, candidate_declined_at TIMESTAMPTZ, candidate_response_note TEXT, version INTEGER NOT NULL DEFAULT 1, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())"),
+    db.query("CREATE TABLE IF NOT EXISTS job_reports (id SERIAL PRIMARY KEY, job_id INTEGER NOT NULL, reporter_user_id INTEGER NOT NULL, reason VARCHAR(100) NOT NULL, details TEXT, status VARCHAR(30) NOT NULL DEFAULT 'open', reviewed_by_user_id INTEGER, reviewed_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), UNIQUE(job_id, reporter_user_id))"),
     db.query("CREATE INDEX IF NOT EXISTS applications_candidate_tracking_idx ON applications (candidate_user_id, created_at DESC)"),
     db.query("CREATE INDEX IF NOT EXISTS application_status_history_lookup_idx ON application_status_history (application_id, created_at ASC)"),
     db.query("CREATE INDEX IF NOT EXISTS application_messages_lookup_idx ON application_messages (application_id, created_at ASC)"),
@@ -405,6 +407,7 @@ async function ensureApplicationTrackingTables() {
     db.query("CREATE INDEX IF NOT EXISTS application_scorecards_lookup_idx ON application_scorecards (application_id, employer_id, updated_at DESC)"),
     db.query("CREATE INDEX IF NOT EXISTS application_interviews_lookup_idx ON application_interviews (application_id, employer_id, scheduled_at ASC)"),
     db.query("CREATE INDEX IF NOT EXISTS employment_offers_lookup_idx ON employment_offers (application_id, employer_id, status, created_at DESC)"),
+    db.query("CREATE INDEX IF NOT EXISTS job_reports_moderation_idx ON job_reports (status, created_at DESC)"),
   ]);
   await db.query("UPDATE applications SET status='Applied' WHERE status IS NULL OR status IN ('Pending', 'Approved')");
   await db.query("UPDATE applications SET status='Not Selected' WHERE status='Rejected'");
@@ -1997,6 +2000,51 @@ app.get("/api/jobs/slug/:slug", async (req, res) => {
   } catch (error) {
     console.error("Could not load job by slug:", error.message);
     res.status(500).json({ error: "Could not load job" });
+  }
+});
+
+app.post("/api/jobs/:id/report", verifyToken, async (req, res) => {
+  try {
+    if (req.user.role !== "user") return res.status(403).json({ error: "Use a candidate account to report a job." });
+    const jobId = Number(req.params.id);
+    const reason = normalizeJobReportReason(req.body?.reason);
+    const details = cleanText(req.body?.details, 1000) || null;
+    if (!Number.isInteger(jobId) || jobId <= 0 || !reason) return res.status(400).json({ error: "Choose a valid reason for this report." });
+    if (!(await db.query("SELECT id FROM jobs WHERE id=$1", [jobId])).rows.length) return res.status(404).json({ error: "Job not found." });
+    await db.query(`INSERT INTO job_reports (job_id,reporter_user_id,reason,details)
+      VALUES ($1,$2,$3,$4)
+      ON CONFLICT (job_id,reporter_user_id) DO UPDATE SET reason=EXCLUDED.reason,details=EXCLUDED.details,status='open',reviewed_by_user_id=NULL,reviewed_at=NULL,updated_at=NOW()`,
+    [jobId, req.user.id, reason, details]);
+    res.status(201).json({ message: "Thank you. Our moderation team will review this job." });
+  } catch (error) {
+    console.error("Job report submission failed:", error.message);
+    res.status(500).json({ error: "Could not submit this report." });
+  }
+});
+
+app.get("/api/admin/job-reports", verifyToken, isAdmin, async (req, res) => {
+  try {
+    const result = await db.query(`SELECT r.id,r.job_id,r.reason,r.details,r.status,r.created_at,r.updated_at,
+      j.title,j.company,j.employer_status,u.email AS reporter_email
+      FROM job_reports r JOIN jobs j ON j.id=r.job_id JOIN users u ON u.id=r.reporter_user_id
+      ORDER BY CASE WHEN r.status='open' THEN 0 ELSE 1 END,r.created_at DESC LIMIT 250`);
+    res.json(result.rows);
+  } catch (error) {
+    console.error("Job report moderation load failed:", error.message);
+    res.status(500).json({ error: "Could not load job reports." });
+  }
+});
+
+app.patch("/api/admin/job-reports/:id", verifyToken, isAdmin, async (req, res) => {
+  try {
+    const status = normalizeJobReportStatus(req.body?.status);
+    if (!status || status === "open") return res.status(400).json({ error: "Choose a valid moderation outcome." });
+    const result = await db.query("UPDATE job_reports SET status=$1,reviewed_by_user_id=$2,reviewed_at=NOW(),updated_at=NOW() WHERE id=$3 RETURNING id,status,reviewed_at", [status, req.user.id, req.params.id]);
+    if (!result.rows.length) return res.status(404).json({ error: "Job report not found." });
+    res.json(result.rows[0]);
+  } catch (error) {
+    console.error("Job report moderation failed:", error.message);
+    res.status(500).json({ error: "Could not update this job report." });
   }
 });
 

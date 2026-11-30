@@ -28,6 +28,7 @@ function AdminDashboard() {
 
   const [shortlisted, setShortlisted] = useState([]);
     const [applications, setApplications] = useState([]);
+  const [jobReports, setJobReports] = useState([]);
   const [jobs, setJobs] = useState([]);
   const [title, setTitle] = useState("");
 const [company, setCompany] = useState("");
@@ -101,6 +102,19 @@ const [cleanupLoading, setCleanupLoading] = useState(false);
 const navigate = useNavigate();
 
 const role = localStorage.getItem("role");
+const loadJobReports = async () => {
+  try {
+    const response = await axios.get("https://humorous-fulfillment-production-1f5e.up.railway.app/api/admin/job-reports", { headers: { Authorization: `Bearer ${localStorage.getItem("token")}` } });
+    setJobReports(Array.isArray(response.data) ? response.data : []);
+  } catch (error) { console.log("Could not load job reports", error); }
+};
+const moderateJobReport = async (report, status) => {
+  try {
+    const response = await axios.patch(`https://humorous-fulfillment-production-1f5e.up.railway.app/api/admin/job-reports/${report.id}`, { status }, { headers: { Authorization: `Bearer ${localStorage.getItem("token")}` } });
+    setJobReports((items) => items.map((item) => item.id === report.id ? { ...item, ...response.data } : item));
+    toast.success("Job report updated");
+  } catch (error) { toast.error(error.response?.data?.error || "Could not update job report"); }
+};
 const filteredCompanyDrafts = companyDrafts.filter((draft) => String(draft.title || "").toLowerCase().includes(companyDraftSearch.trim().toLowerCase()));
 const filteredVisaSources = visaSources.filter((source) => (visaCountryFilter === "all" || source.country === visaCountryFilter) && (visaResourceType === "all" || (source.source_type || "job listings") === visaResourceType));
 const visaCountries = [...new Set(visaSources.map((source) => source.country).filter(Boolean))].sort();
@@ -986,6 +1000,7 @@ useEffect(() => {
     fetchVisaJobAgentData();
     loadEmployerModeration();
     refreshCandidates();
+    loadJobReports();
   }
 }, [role]);
 
@@ -1029,6 +1044,11 @@ const filteredJobs = (jobs || []).filter((job) => {
           <button type="button" onClick={() => navigate("/admin/people")} className="rounded-xl bg-white px-5 py-3 font-black text-indigo-700 shadow-sm transition hover:-translate-y-0.5">Open People CRM →</button>
         </section>
       )}
+
+      <section className="mb-8 overflow-hidden rounded-2xl border border-rose-200 bg-white shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-gradient-to-r from-rose-700 to-red-600 px-5 py-4 text-white"><div><p className="text-xs font-black tracking-[.16em] text-rose-100">TRUST & SAFETY</p><h2 className="mt-1 text-xl font-black">Reported jobs</h2></div><span className="rounded-full bg-white/20 px-3 py-1 text-sm font-black">{jobReports.filter((report) => report.status === "open").length} open</span></div>
+        <div className="space-y-3 p-5">{jobReports.filter((report) => report.status === "open").map((report) => <article key={report.id} className="rounded-xl border border-rose-100 bg-rose-50 p-4"><div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs font-black uppercase tracking-wide text-rose-600">{report.reason}</p><h3 className="mt-1 font-black text-slate-950">{report.title}</h3><p className="text-sm text-slate-600">{report.company} · Job #{report.job_id}</p></div><button onClick={() => navigate(`/jobs/${report.job_id}`)} className="rounded-lg bg-white px-3 py-2 text-xs font-black text-rose-700 shadow-sm">Inspect job</button></div>{report.details && <p className="mt-3 rounded-lg bg-white p-3 text-sm text-slate-700">{report.details}</p>}<p className="mt-2 text-xs text-slate-500">Reported {new Date(report.created_at).toLocaleString()} · {report.reporter_email}</p><div className="mt-3 flex flex-wrap gap-2"><button onClick={() => moderateJobReport(report,"reviewed")} className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-bold text-white">Mark reviewed</button><button onClick={() => moderateJobReport(report,"actioned")} className="rounded-lg bg-rose-700 px-3 py-2 text-xs font-bold text-white">Action taken</button><button onClick={() => moderateJobReport(report,"dismissed")} className="rounded-lg bg-slate-200 px-3 py-2 text-xs font-bold text-slate-700">Dismiss</button></div></article>)}{!jobReports.some((report) => report.status === "open") && <div className="rounded-xl bg-emerald-50 p-4 text-sm font-bold text-emerald-800">No open job reports. The moderation queue is clear.</div>}</div>
+      </section>
 
       <section className="mb-8 rounded-2xl border border-orange-100 bg-orange-50 p-5 shadow-sm">
         <button type="button" onClick={() => setShowEmployerModeration(!showEmployerModeration)} className="flex w-full items-center justify-between text-left text-xl font-bold text-orange-950">Employer posting moderation <span>{showEmployerModeration ? "−" : "+"}</span></button>
