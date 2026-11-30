@@ -4451,10 +4451,9 @@ app.get("/api/recommended-jobs/:skills", async (req, res) => {
   }
 });
 
-app.put("/api/profile", async (req, res) => {
+app.put("/api/profile", verifyToken, async (req, res) => {
   try {
     const {
-      userId,
       bio,
       skills,
       education,
@@ -4485,7 +4484,7 @@ app.put("/api/profile", async (req, res) => {
         projects,
         profilePic,
         resume,
-        userId
+        req.user.id
       ]
     );
 
@@ -4497,15 +4496,38 @@ app.put("/api/profile", async (req, res) => {
   }
 });
 
-app.get("/api/profile/:id", async (req, res) => {
+app.get("/api/profile", verifyToken, async (req, res) => {
   try {
     const result = await db.query(
-      "SELECT * FROM users WHERE id = $1",
-      [req.params.id]
+      `SELECT id, username, email, bio, skills, education, experience,
+              projects, profile_pic, resume_url
+       FROM users WHERE id = $1`,
+      [req.user.id]
     );
-
+    if (!result.rows[0]) return res.status(404).json({ error: "Profile not found" });
     res.json(result.rows[0]);
 
+  } catch (err) {
+    console.log(err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get("/api/profile/:id", verifyToken, async (req, res) => {
+  try {
+    const requestedId = Number(req.params.id);
+    const isAdmin = ["admin", "superadmin"].includes(req.user.role);
+    if (requestedId !== Number(req.user.id) && !isAdmin) {
+      return res.status(403).json({ error: "You cannot view this profile" });
+    }
+    const result = await db.query(
+      `SELECT id, username, email, bio, skills, education, experience,
+              projects, profile_pic, resume_url
+       FROM users WHERE id = $1`,
+      [requestedId]
+    );
+    if (!result.rows[0]) return res.status(404).json({ error: "Profile not found" });
+    res.json(result.rows[0]);
   } catch (err) {
     console.log(err);
     res.status(500).json({ error: err.message });

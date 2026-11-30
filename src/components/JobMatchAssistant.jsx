@@ -40,7 +40,7 @@ export default function JobMatchAssistant() {
     setScanning(true);
     setStep(0);
     try {
-      const profile = userId ? await axios.get(`${API}/profile/${userId}`) : { data: {} };
+      const profile = await axios.get(`${API}/profile`, { headers: { Authorization: `Bearer ${token}` } });
       const profileSkills = profile.data?.skills || "";
       setSkills(profileSkills);
       const jobsResponse = profileSkills.trim()
@@ -59,8 +59,11 @@ export default function JobMatchAssistant() {
     if (!token || role !== "user") return undefined;
     if (!sessionStorage.getItem(sessionKey)) {
       sessionStorage.setItem(sessionKey, "shown");
-      setOpen(true);
-      findMatches();
+      const timer = window.setTimeout(() => {
+        setOpen(true);
+        findMatches();
+      }, 0);
+      return () => window.clearTimeout(timer);
     }
     return undefined;
   // The signed-in identity is captured on mount; re-scanning is user initiated.
