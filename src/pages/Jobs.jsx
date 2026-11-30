@@ -40,7 +40,6 @@ import { applicationsByJob } from "../utils/applicationState";
 import { parseRecentlyViewedJobs, RECENT_JOBS_KEY } from "../utils/recentJobs";
 import { savedJobKey } from "../utils/savedJobs";
 
-const VISA_PREVIEW_DURATION_MS = 1 * 60 * 1000;
 const VISA_DESTINATIONS = [
   { code: "us", label: "United States", flag: "🇺🇸", detail: "H-1B, H-2 and employer pathways" },
   { code: "ca", label: "Canada", flag: "🇨🇦", detail: "Foreign candidate and employer routes" },
@@ -143,39 +142,25 @@ const [recentlyViewedJobs, setRecentlyViewedJobs] = useState(() => parseRecently
   }, [location.search]);
 
   const loadVisaJobs = async (isPaidAccess = hasPremiumResourceAccess) => {
-    const config = isPaidAccess ? { headers: { Authorization: `Bearer ${token}` } } : undefined;
+    const config = { headers: { Authorization: `Bearer ${token}` } };
     const endpoint = isPaidAccess
       ? "https://humorous-fulfillment-production-1f5e.up.railway.app/api/premium-resources/jobs"
       : "https://humorous-fulfillment-production-1f5e.up.railway.app/api/visa-jobs/preview";
     setVisaLoading(true);
     try {
       const { data } = await axios.get(endpoint, config);
-      const jobs = Array.isArray(data) ? data : [];
+      const jobs = isPaidAccess ? (Array.isArray(data) ? data : []) : (Array.isArray(data.jobs) ? data.jobs : []);
+      if (!isPaidAccess && data.previewEndsAt) setVisaPreviewEndsAt(new Date(data.previewEndsAt).getTime());
       setVisaJobs(jobs);
       return jobs;
     } catch (error) {
-      // A newly granted plan can briefly be ahead of a stale browser token.
-      // The public preview is still safe to show and avoids an empty experience.
-      if (!isPaidAccess) throw error;
-      const { data } = await axios.get("https://humorous-fulfillment-production-1f5e.up.railway.app/api/visa-jobs/preview");
-      const jobs = Array.isArray(data) ? data : [];
-      setVisaJobs(jobs);
-      setHasPremiumResourceAccess(false);
-      return jobs;
+      if (isPaidAccess && error.response?.status === 403) setHasPremiumResourceAccess(false);
+      throw error;
     } finally { setVisaLoading(false); }
   };
 
   const startVisaJobs = async (isPaidAccess = hasPremiumResourceAccess, destinationCode = "all") => {
-    if (!isPaidAccess) {
-      const storedStartedAt = Number(sessionStorage.getItem("mlVisaPreviewStartedAt") || 0);
-      const startedAt = storedStartedAt && (storedStartedAt + VISA_PREVIEW_DURATION_MS > Date.now())
-        ? storedStartedAt
-        : Date.now();
-      if (!storedStartedAt || startedAt !== storedStartedAt) sessionStorage.setItem("mlVisaPreviewStartedAt", String(startedAt));
-      setVisaPreviewEndsAt(startedAt + VISA_PREVIEW_DURATION_MS);
-    } else {
-      setVisaPreviewEndsAt(null);
-    }
+    if (isPaidAccess) setVisaPreviewEndsAt(null);
     setVisaCountryFilter(destinationCode);
     setVisaTitleFilter("");
     setVisaCityFilter("");
@@ -192,22 +177,16 @@ const [recentlyViewedJobs, setRecentlyViewedJobs] = useState(() => parseRecently
       setTimeout(() => document.getElementById("job-results")?.scrollIntoView({ behavior: "smooth", block: "start" }), 0);
     } catch (error) {
       setVisaViewActive(false);
+      if (error.response?.status === 403) setShowPremiumResourceCheckout(true);
       toast.error(error.response?.data?.error || "Could not load Visa Jobs.");
     }
   };
 
   const openVisaJobs = (destinationCode = "all") => {
-    const previewStartedAt = Number(sessionStorage.getItem("mlVisaPreviewStartedAt") || 0);
-    const previewExpired = previewStartedAt && previewStartedAt + VISA_PREVIEW_DURATION_MS <= Date.now();
     if (hasPremiumResourceAccess) return startVisaJobs(true, destinationCode);
-    if (previewExpired) {
-      if (!token) {
-        toast("Your 1-minute Visa Jobs preview has ended. Sign in to choose an access plan.");
-        navigate("/login", { state: { from: "/jobs" } });
-        return;
-      }
-    setPremiumReferralMode(false);
-    setShowPremiumResourceCheckout(true);
+    if (!token) {
+      toast("Sign in to use your one-time Visa Jobs preview.");
+      navigate("/login", { state: { from: "/jobs" } });
       return;
     }
     startVisaJobs(false, destinationCode);

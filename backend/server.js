@@ -1460,10 +1460,29 @@ app.get("/api/premium-resources/jobs", verifyToken, async (req, res) => {
     res.status(500).json({ error: "Could not load Visa & sponsored jobs." });
   }
 });
-app.get("/api/visa-jobs/preview", async (req, res) => {
+app.get("/api/visa-jobs/preview", verifyToken, async (req, res) => {
   try {
+    await db.query(
+      `INSERT INTO visa_preview_usage (user_id, started_at)
+       VALUES ($1, NOW()) ON CONFLICT (user_id) DO NOTHING`,
+      [req.user.id]
+    );
+    const preview = (await db.query(
+      `SELECT started_at, started_at + INTERVAL '1 minute' AS ends_at,
+              GREATEST(0, EXTRACT(EPOCH FROM (started_at + INTERVAL '1 minute' - NOW())) * 1000)::int AS remaining_ms
+       FROM visa_preview_usage WHERE user_id=$1`,
+      [req.user.id]
+    )).rows[0];
+    if (!preview || preview.remaining_ms <= 0) {
+      return res.status(403).json({ error: "Your one-time Visa Jobs preview has ended. Choose a plan for continued access.", previewUsed: true });
+    }
     const result = await db.query("SELECT j.*, p.logo_url AS company_logo, p.website AS company_website FROM jobs j LEFT JOIN employer_profiles p ON p.user_id=j.employer_id WHERE (j.employer_id IS NULL OR j.employer_status = 'Live') AND (j.employer_id IS NULL OR COALESCE(j.feature_requested_plan, '') = '' OR j.is_featured = TRUE) AND LOWER(COALESCE(j.mode, '')) = 'visa' ORDER BY j.is_featured DESC, CASE WHEN LOWER(COALESCE(j.country, '')) IN ('us','ca','gb','au','de','nl','ie','ch','sg','nz','no','se','dk','fi','at','lu') THEN 0 ELSE 1 END, j.posted_at DESC NULLS LAST, j.id DESC LIMIT 300");
-    res.json(result.rows.map((job) => ({ ...job, applyLink: job.apply_link || null, chatbot_questions: Array.isArray(job.chatbot_questions) ? job.chatbot_questions : JSON.parse(job.chatbot_questions || "[]") })));
+    res.json({
+      jobs: result.rows.map((job) => ({ ...job, applyLink: job.apply_link || null, chatbot_questions: Array.isArray(job.chatbot_questions) ? job.chatbot_questions : JSON.parse(job.chatbot_questions || "[]") })),
+      previewStartedAt: preview.started_at,
+      previewEndsAt: preview.ends_at,
+      remainingMs: preview.remaining_ms,
+    });
   } catch (error) {
     console.error("Could not fetch Visa jobs preview:", error.message);
     res.status(500).json({ error: "Could not load Visa & sponsored jobs." });
@@ -1726,6 +1745,7 @@ async function ensureEmployerPostingTables() {
     db.query("CREATE TABLE IF NOT EXISTS employer_job_events (id SERIAL PRIMARY KEY, job_id INTEGER NOT NULL, event_type TEXT NOT NULL, visitor_key TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())"),
     db.query("CREATE TABLE IF NOT EXISTS employer_feature_payments (id SERIAL PRIMARY KEY, employer_id INTEGER NOT NULL, job_id INTEGER NOT NULL, plan_id TEXT NOT NULL, amount_paise INTEGER NOT NULL, duration_days INTEGER NOT NULL, razorpay_order_id TEXT UNIQUE, razorpay_payment_id TEXT UNIQUE, payment_status TEXT NOT NULL DEFAULT 'created', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), paid_at TIMESTAMPTZ)"),
     db.query("CREATE TABLE IF NOT EXISTS premium_resource_payments (id SERIAL PRIMARY KEY, user_id INTEGER NOT NULL, access_type TEXT NOT NULL, amount_paise INTEGER NOT NULL, plan_id TEXT, access_expires_at TIMESTAMPTZ, razorpay_order_id TEXT UNIQUE, razorpay_payment_id TEXT UNIQUE, payment_status TEXT NOT NULL DEFAULT 'created', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), paid_at TIMESTAMPTZ)"),
+    db.query("CREATE TABLE IF NOT EXISTS visa_preview_usage (user_id INTEGER PRIMARY KEY, started_at TIMESTAMPTZ NOT NULL DEFAULT NOW())"),
     db.query("CREATE TABLE IF NOT EXISTS visa_referrers (user_id INTEGER PRIMARY KEY, referral_code VARCHAR(16) UNIQUE NOT NULL, upi_id VARCHAR(320) NOT NULL, status VARCHAR(30) NOT NULL DEFAULT 'active', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())"),
     db.query("CREATE TABLE IF NOT EXISTS visa_referral_payouts (id SERIAL PRIMARY KEY, payment_id INTEGER UNIQUE NOT NULL, referrer_user_id INTEGER NOT NULL, referred_user_id INTEGER NOT NULL, referral_code VARCHAR(16) NOT NULL, plan_id TEXT NOT NULL, reward_paise INTEGER NOT NULL, payout_status VARCHAR(30) NOT NULL DEFAULT 'pending', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), qualified_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), paid_at TIMESTAMPTZ)"),
     db.query("CREATE TABLE IF NOT EXISTS employer_notifications (id SERIAL PRIMARY KEY, employer_id INTEGER NOT NULL, job_id INTEGER, notification_type TEXT NOT NULL, title TEXT NOT NULL, message TEXT NOT NULL, action_url TEXT, read_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), UNIQUE(employer_id, job_id, notification_type))"),
