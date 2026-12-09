@@ -93,6 +93,10 @@ const [showEmployerModeration, setShowEmployerModeration] = useState(false);
 const [employerModerationLoading, setEmployerModerationLoading] = useState(false);
 const [candidateCount, setCandidateCount] = useState(null);
 const [candidateRefreshing, setCandidateRefreshing] = useState(false);
+const [showCandidateCreator, setShowCandidateCreator] = useState(false);
+const [candidateCreating, setCandidateCreating] = useState(false);
+const [createdCandidate, setCreatedCandidate] = useState(null);
+const [candidateDraft, setCandidateDraft] = useState({ username: "", email: "", password: "", skills: "", experience: "", education: "", bio: "", jobAlertsEnabled: false });
 const [cleanupDate, setCleanupDate] = useState("");
 const [cleanupIncludeEmployer, setCleanupIncludeEmployer] = useState(false);
 const [cleanupPreview, setCleanupPreview] = useState(null);
@@ -196,6 +200,23 @@ const refreshCandidates = async () => {
     toast.success(`${count} registered candidate${count === 1 ? "" : "s"} found`);
   } catch (error) { toast.error(error.response?.data?.error || "Could not refresh candidates"); }
   finally { setCandidateRefreshing(false); }
+};
+
+const createCandidateWithoutOtp = async (event) => {
+  event.preventDefault();
+  setCandidateCreating(true);
+  setCreatedCandidate(null);
+  try {
+    const response = await axios.post("https://humorous-fulfillment-production-1f5e.up.railway.app/api/superadmin/candidates", candidateDraft, { headers: { Authorization: `Bearer ${localStorage.getItem("token")}` } });
+    setCreatedCandidate(response.data);
+    setCandidateCount((count) => typeof count === "number" ? count + 1 : count);
+    setCandidateDraft({ username: "", email: "", password: "", skills: "", experience: "", education: "", bio: "", jobAlertsEnabled: false });
+    toast.success("Candidate account created without OTP");
+  } catch (error) {
+    toast.error(error.response?.data?.error || "Could not create candidate account");
+  } finally {
+    setCandidateCreating(false);
+  }
 };
 
 const previewJobCleanup = async () => {
@@ -1042,6 +1063,29 @@ const filteredJobs = (jobs || []).filter((job) => {
         <section className="mb-8 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-indigo-100 bg-gradient-to-r from-indigo-700 to-violet-700 p-5 text-white shadow-lg">
           <div><p className="text-xs font-black tracking-[0.18em] text-indigo-100">MARKETLENCE INTERNAL</p><h1 className="mt-1 text-2xl font-black">People CRM</h1><p className="mt-1 text-sm text-indigo-100">Track your own team, priorities, and employee records.</p></div>
           <button type="button" onClick={() => navigate("/admin/people")} className="rounded-xl bg-white px-5 py-3 font-black text-indigo-700 shadow-sm transition hover:-translate-y-0.5">Open People CRM →</button>
+        </section>
+      )}
+
+      {role === "superadmin" && (
+        <section className="mb-8 overflow-hidden rounded-2xl border border-blue-200 bg-white shadow-sm">
+          <button type="button" onClick={() => setShowCandidateCreator((open) => !open)} className="flex w-full items-center justify-between bg-gradient-to-r from-blue-700 to-cyan-600 px-5 py-4 text-left text-white">
+            <span><span className="block text-xs font-black tracking-[0.16em] text-blue-100">SUPER ADMIN · CANDIDATE ACCESS</span><span className="mt-1 block text-xl font-black">Create candidate without OTP</span></span><span className="text-2xl font-black">{showCandidateCreator ? "−" : "+"}</span>
+          </button>
+          {showCandidateCreator && <div className="p-5">
+            <p className="mb-5 text-sm leading-6 text-slate-600">Create an approved candidate profile immediately. Leave the password blank to generate a secure temporary password.</p>
+            <form onSubmit={createCandidateWithoutOtp} className="grid gap-4 md:grid-cols-2">
+              <label className="text-sm font-bold text-slate-700">Full name<input required value={candidateDraft.username} onChange={(event) => setCandidateDraft({ ...candidateDraft, username: event.target.value })} className="mt-1 block w-full rounded-xl border border-slate-300 px-3 py-2.5" placeholder="Candidate name" /></label>
+              <label className="text-sm font-bold text-slate-700">Email address<input required type="email" value={candidateDraft.email} onChange={(event) => setCandidateDraft({ ...candidateDraft, email: event.target.value })} className="mt-1 block w-full rounded-xl border border-slate-300 px-3 py-2.5" placeholder="candidate@example.com" /></label>
+              <label className="text-sm font-bold text-slate-700">Temporary password <span className="font-normal text-slate-500">(optional)</span><input type="text" minLength="10" value={candidateDraft.password} onChange={(event) => setCandidateDraft({ ...candidateDraft, password: event.target.value })} className="mt-1 block w-full rounded-xl border border-slate-300 px-3 py-2.5" placeholder="Auto-generate securely" /></label>
+              <label className="text-sm font-bold text-slate-700">Skills <span className="font-normal text-slate-500">(optional)</span><input value={candidateDraft.skills} onChange={(event) => setCandidateDraft({ ...candidateDraft, skills: event.target.value })} className="mt-1 block w-full rounded-xl border border-slate-300 px-3 py-2.5" placeholder="Sales, Excel, Customer Support" /></label>
+              <label className="text-sm font-bold text-slate-700">Experience <span className="font-normal text-slate-500">(optional)</span><textarea value={candidateDraft.experience} onChange={(event) => setCandidateDraft({ ...candidateDraft, experience: event.target.value })} className="mt-1 block min-h-24 w-full rounded-xl border border-slate-300 px-3 py-2.5" /></label>
+              <label className="text-sm font-bold text-slate-700">Education <span className="font-normal text-slate-500">(optional)</span><textarea value={candidateDraft.education} onChange={(event) => setCandidateDraft({ ...candidateDraft, education: event.target.value })} className="mt-1 block min-h-24 w-full rounded-xl border border-slate-300 px-3 py-2.5" /></label>
+              <label className="text-sm font-bold text-slate-700 md:col-span-2">Professional introduction <span className="font-normal text-slate-500">(optional)</span><textarea value={candidateDraft.bio} onChange={(event) => setCandidateDraft({ ...candidateDraft, bio: event.target.value })} className="mt-1 block min-h-24 w-full rounded-xl border border-slate-300 px-3 py-2.5" /></label>
+              <label className="flex items-center gap-2 text-sm font-semibold text-slate-700 md:col-span-2"><input type="checkbox" checked={candidateDraft.jobAlertsEnabled} onChange={(event) => setCandidateDraft({ ...candidateDraft, jobAlertsEnabled: event.target.checked })} /> Candidate has requested email job alerts</label>
+              <div className="md:col-span-2"><button type="submit" disabled={candidateCreating} className="rounded-xl bg-blue-700 px-6 py-3 font-black text-white transition hover:bg-blue-800 disabled:opacity-50">{candidateCreating ? "Creating candidate…" : "Create approved candidate"}</button></div>
+            </form>
+            {createdCandidate && <div className="mt-5 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-950"><p className="font-black">Candidate created successfully</p><p className="mt-2"><b>Email:</b> {createdCandidate.candidate.email}</p>{createdCandidate.temporaryPassword && <p className="mt-1 break-all"><b>Temporary password:</b> <code className="rounded bg-white px-2 py-1 font-black">{createdCandidate.temporaryPassword}</code></p>}<p className="mt-2 text-xs font-semibold text-emerald-800">Copy these login details now. The generated password is shown only once.</p></div>}
+          </div>}
         </section>
       )}
 

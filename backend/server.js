@@ -1746,6 +1746,7 @@ async function ensureEmployerPostingTables() {
     db.query("CREATE TABLE IF NOT EXISTS employer_feature_payments (id SERIAL PRIMARY KEY, employer_id INTEGER NOT NULL, job_id INTEGER NOT NULL, plan_id TEXT NOT NULL, amount_paise INTEGER NOT NULL, duration_days INTEGER NOT NULL, razorpay_order_id TEXT UNIQUE, razorpay_payment_id TEXT UNIQUE, payment_status TEXT NOT NULL DEFAULT 'created', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), paid_at TIMESTAMPTZ)"),
     db.query("CREATE TABLE IF NOT EXISTS premium_resource_payments (id SERIAL PRIMARY KEY, user_id INTEGER NOT NULL, access_type TEXT NOT NULL, amount_paise INTEGER NOT NULL, plan_id TEXT, access_expires_at TIMESTAMPTZ, razorpay_order_id TEXT UNIQUE, razorpay_payment_id TEXT UNIQUE, payment_status TEXT NOT NULL DEFAULT 'created', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), paid_at TIMESTAMPTZ)"),
     db.query("CREATE TABLE IF NOT EXISTS visa_preview_usage (user_id INTEGER PRIMARY KEY, started_at TIMESTAMPTZ NOT NULL DEFAULT NOW())"),
+    db.query("CREATE TABLE IF NOT EXISTS superadmin_candidate_provisioning (id SERIAL PRIMARY KEY, candidate_id INTEGER NOT NULL, created_by INTEGER NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())"),
     db.query("CREATE TABLE IF NOT EXISTS visa_referrers (user_id INTEGER PRIMARY KEY, referral_code VARCHAR(16) UNIQUE NOT NULL, upi_id VARCHAR(320) NOT NULL, status VARCHAR(30) NOT NULL DEFAULT 'active', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())"),
     db.query("CREATE TABLE IF NOT EXISTS visa_referral_payouts (id SERIAL PRIMARY KEY, payment_id INTEGER UNIQUE NOT NULL, referrer_user_id INTEGER NOT NULL, referred_user_id INTEGER NOT NULL, referral_code VARCHAR(16) NOT NULL, plan_id TEXT NOT NULL, reward_paise INTEGER NOT NULL, payout_status VARCHAR(30) NOT NULL DEFAULT 'pending', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), qualified_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), paid_at TIMESTAMPTZ)"),
     db.query("CREATE TABLE IF NOT EXISTS employer_notifications (id SERIAL PRIMARY KEY, employer_id INTEGER NOT NULL, job_id INTEGER, notification_type TEXT NOT NULL, title TEXT NOT NULL, message TEXT NOT NULL, action_url TEXT, read_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), UNIQUE(employer_id, job_id, notification_type))"),
@@ -3356,6 +3357,51 @@ app.get("/api/admin/candidates", verifyToken, isAdmin, async (req, res) => {
   } catch (err) {
     console.log("CANDIDATE DIRECTORY ERROR:", err);
     res.status(500).json({ error: "Unable to fetch candidates" });
+  }
+});
+
+app.post("/api/superadmin/candidates", verifyToken, isSuperAdmin, async (req, res) => {
+  const client = await db.connect();
+  try {
+    const username = cleanText(req.body?.username, 120);
+    const email = String(req.body?.email || "").toLowerCase().trim();
+    const suppliedPassword = String(req.body?.password || "");
+    const generatedPassword = suppliedPassword ? "" : `${crypto.randomBytes(12).toString("base64url")}Aa1!`;
+    const password = suppliedPassword || generatedPassword;
+    if (!username || !/^\S+@\S+\.\S+$/.test(email)) {
+      return res.status(400).json({ error: "Enter the candidate's full name and a valid email address." });
+    }
+    if (password.length < 10) return res.status(400).json({ error: "The temporary password must contain at least 10 characters." });
+
+    await client.query("BEGIN");
+    const existing = await client.query("SELECT id, role FROM users WHERE LOWER(email)=LOWER($1) LIMIT 1", [email]);
+    if (existing.rows[0]) {
+      await client.query("ROLLBACK");
+      return res.status(409).json({ error: "An account already exists with this email address." });
+    }
+    const candidate = (await client.query(
+      `INSERT INTO users (username,email,password,role,is_approved,bio,skills,education,experience,projects)
+       VALUES ($1,$2,$3,'user',TRUE,$4,$5,$6,$7,$8)
+       RETURNING id,username,email,role`,
+      [username, email, await bcrypt.hash(password, 12), cleanText(req.body?.bio, 3000), cleanText(req.body?.skills, 1000), cleanText(req.body?.education, 3000), cleanText(req.body?.experience, 5000), cleanText(req.body?.projects, 5000)]
+    )).rows[0];
+    await client.query(
+      "INSERT INTO candidate_job_alert_preferences (candidate_id,email_enabled,consent_at,consent_source) VALUES ($1,$2,CASE WHEN $2 THEN NOW() ELSE NULL END,$3) ON CONFLICT (candidate_id) DO NOTHING",
+      [candidate.id, Boolean(req.body?.jobAlertsEnabled), req.body?.jobAlertsEnabled ? "superadmin_provisioned" : null]
+    );
+    await client.query("INSERT INTO superadmin_candidate_provisioning (candidate_id,created_by) VALUES ($1,$2)", [candidate.id, req.user.id]);
+    await client.query("COMMIT");
+    res.status(201).json({
+      message: "Candidate account created without OTP verification.",
+      candidate,
+      temporaryPassword: generatedPassword || null,
+    });
+  } catch (error) {
+    await client.query("ROLLBACK");
+    console.error("Super admin candidate creation failed:", error.message);
+    res.status(500).json({ error: "Could not create the candidate account." });
+  } finally {
+    client.release();
   }
 });
 
