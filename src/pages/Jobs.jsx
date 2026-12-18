@@ -40,6 +40,7 @@ import { applicationsByJob } from "../utils/applicationState";
 import { parseRecentlyViewedJobs, RECENT_JOBS_KEY } from "../utils/recentJobs";
 import { savedJobKey } from "../utils/savedJobs";
 import { calculateJobMatch } from "../utils/jobMatch";
+import { cleanJobResults } from "../utils/jobQuality";
 
 const VISA_DESTINATIONS = [
   { code: "us", label: "United States", flag: "🇺🇸", detail: "H-1B, H-2 and employer pathways" },
@@ -630,7 +631,7 @@ localStorage.setItem(
     return Number.isNaN(time) ? Number.MAX_SAFE_INTEGER : time;
   };
 
-  const allJobs = [...filteredJobs, ...visibleExternalJobs].sort((a, b) => {
+  const allJobs = cleanJobResults([...filteredJobs, ...visibleExternalJobs]).sort((a, b) => {
     // Premium active jobs and jobs with a selected featured plan always lead
     // the results, regardless of the selected secondary sort order.
     const aPremium = Boolean(a.is_featured || a.feature_requested_plan || a.featureRequestedPlan);
@@ -664,7 +665,7 @@ localStorage.setItem(
     ? destinationVisaJobs
     : visaJobs.filter((job) => normaliseVisaCountry(job.country) === "global");
   const visaShowingGlobalFallback = selectedVisaCountry !== "all" && !destinationVisaJobs.length && visaJobsForSelectedCountry.length > 0;
-  const visibleVisaJobs = visaJobsForSelectedCountry
+  const visibleVisaJobs = cleanJobResults(visaJobsForSelectedCountry)
     .filter((job) => !visaTitleFilter.trim() || `${job.title || ""} ${job.company || ""}`.toLowerCase().includes(visaTitleFilter.trim().toLowerCase()))
     .filter((job) => !visaCityFilter.trim() || String(job.location || "").toLowerCase().includes(visaCityFilter.trim().toLowerCase()))
     .sort((a, b) => getPostedTime(b) - getPostedTime(a));
@@ -1311,7 +1312,7 @@ localStorage.removeItem("profilePic");
 </div>)}
 
 <div className="mt-3 flex flex-wrap items-center justify-between gap-3 px-1">
-  <p className={`text-sm font-semibold ${darkMode ? "text-slate-300" : "text-slate-600"}`}>{visibleJobs.length} {visibleJobs.length === 1 ? "job" : "jobs"} found{visaViewActive ? " in Visa Jobs" : ""}{visaShowingGlobalFallback ? " · worldwide opportunities shown while this destination refreshes" : ""}</p>
+  <p className={`text-sm font-semibold ${darkMode ? "text-slate-300" : "text-slate-600"}`}>{visibleJobs.length} active, quality-checked {visibleJobs.length === 1 ? "job" : "jobs"}{visaViewActive ? " in Visa Jobs" : ""}{visaShowingGlobalFallback ? " · worldwide opportunities shown while this destination refreshes" : ""}</p>
   {!visaViewActive && <div className="flex flex-wrap items-center justify-end gap-2">{activeFilterLabels.length > 0 && <><span className={`text-xs font-bold ${darkMode ? "text-slate-400" : "text-slate-500"}`}>Active:</span>{activeFilterLabels.map((label) => <span key={label} className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${darkMode ? "border-slate-700 bg-slate-800 text-slate-200" : "border-slate-200 bg-slate-50 text-slate-700"}`}>{label}</span>)}<button type="button" onClick={resetJobFilters} className="rounded-full px-2.5 py-1 text-xs font-black text-blue-700 hover:bg-blue-50">Clear all</button></>}<button type="button" disabled={alertBusy || searchAlertActive} onClick={createAlertForSearch} className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-black transition ${searchAlertActive ? "bg-emerald-100 text-emerald-800" : "bg-blue-600 text-white shadow hover:bg-blue-700"} disabled:cursor-default`}><BellRing size={15}/>{alertBusy ? "Creating alert…" : searchAlertActive ? "Alert created" : "Create alert for this search"}</button></div>}
 </div>
 
