@@ -17,6 +17,7 @@ import {
   Globe2,
   Gift,
   Landmark,
+  Scale,
   SlidersHorizontal,
   Timer
 } from "lucide-react";
@@ -42,6 +43,7 @@ import { savedJobKey } from "../utils/savedJobs";
 import { calculateJobMatch } from "../utils/jobMatch";
 import { cleanJobResults } from "../utils/jobQuality";
 import { jobTrustSignal } from "../utils/jobTrust";
+import { COMPARED_JOBS_KEY, comparedJobKey, parseComparedJobs, toggleComparedJob } from "../utils/jobComparison";
 
 const VISA_DESTINATIONS = [
   { code: "us", label: "United States", flag: "🇺🇸", detail: "H-1B, H-2 and employer pathways" },
@@ -140,6 +142,22 @@ const [candidateProfile, setCandidateProfile] = useState(() => ({
   const [locating, setLocating] = useState(false);
 const [country, setCountry] = useState("in");
 const [recentlyViewedJobs, setRecentlyViewedJobs] = useState(() => parseRecentlyViewedJobs(localStorage.getItem(RECENT_JOBS_KEY)));
+const [comparedJobs, setComparedJobs] = useState(() => parseComparedJobs(localStorage.getItem(COMPARED_JOBS_KEY)));
+const [comparisonOpen, setComparisonOpen] = useState(false);
+
+  useEffect(() => {
+    localStorage.setItem(COMPARED_JOBS_KEY, JSON.stringify(comparedJobs));
+  }, [comparedJobs]);
+
+  const toggleComparison = (event, job) => {
+    event.stopPropagation();
+    const result = toggleComparedJob(comparedJobs, job);
+    if (result.limitReached) {
+      toast("Compare up to 3 jobs at a time.");
+      return;
+    }
+    setComparedJobs(result.items);
+  };
 
   useEffect(() => {
     const referralParams = new URLSearchParams(location.search);
@@ -1343,6 +1361,7 @@ localStorage.removeItem("profilePic");
   const appId = applicationRecord?.id || localStorage.getItem(`app_${job.id}`);
   const savedKey = savedJobKey(job);
   const isSaved = savedJobs.includes(savedKey);
+  const isCompared = comparedJobs.some((item) => comparedJobKey(item) === comparedJobKey(job));
 
   const completed = localStorage.getItem(`done_${job.id}`);
   const applicationEnabled = job.apply_enabled !== false && job.applyEnabled !== false;
@@ -1462,13 +1481,13 @@ localStorage.removeItem("profilePic");
   </span>
 )}
 
-                <div className="mt-3 grid grid-cols-2 gap-3">
+                <div className="mt-3 grid grid-cols-3 gap-2">
                 <button
                   onClick={(event) => shareJob(event, job)}
                   className="glass-job-secondary flex w-full items-center justify-center gap-2 py-2.5 text-sm font-semibold transition"
                 >
                   <Share2 size={18} />
-                  Share Job
+                  <span className="hidden sm:inline">Share</span>
                 </button>
 
                 <button
@@ -1500,8 +1519,11 @@ localStorage.removeItem("profilePic");
   }}
 >
   <Heart size={18} />
-  {isSaved ? "Saved · Remove" : "Save Job"}
+  {isSaved ? "Saved" : "Save"}
 </button>
+                <button type="button" onClick={(event) => toggleComparison(event, job)} className={`flex w-full items-center justify-center gap-2 rounded-xl py-2.5 text-sm font-semibold transition ${isCompared ? "bg-violet-600 text-white shadow" : "border border-violet-200 bg-violet-50 text-violet-800 hover:bg-violet-100"}`} aria-pressed={isCompared}>
+                  <Scale size={18}/><span className="hidden sm:inline">{isCompared ? "Added" : "Compare"}</span>
+                </button>
                 </div>
 
 {profileMatch.score === null && <button type="button" onClick={(event) => { event.stopPropagation(); navigate(token ? "/profile" : "/signup", { state: { from: "/jobs" } }); }} className="glass-resume-match mt-3 w-full py-3 font-semibold transition">Get my instant match score ✨</button>}
@@ -1518,6 +1540,18 @@ localStorage.removeItem("profilePic");
         )}
 
       </div>
+
+{comparedJobs.length > 0 && <div className="fixed inset-x-3 bottom-4 z-40 mx-auto max-w-4xl rounded-2xl border border-violet-200 bg-white/95 p-3 shadow-2xl backdrop-blur-xl sm:p-4"><div className="flex flex-wrap items-center justify-between gap-3"><div className="min-w-0"><p className="font-black text-slate-950"><Scale className="mr-2 inline" size={18}/>{comparedJobs.length} of 3 jobs selected</p><p className="mt-1 truncate text-xs text-slate-600">{comparedJobs.map((job) => job.title).join(" · ")}</p></div><div className="flex items-center gap-2"><button type="button" onClick={() => setComparedJobs([])} className="rounded-xl px-3 py-2 text-sm font-bold text-slate-600 hover:bg-slate-100">Clear</button><button type="button" disabled={comparedJobs.length < 2} onClick={() => setComparisonOpen(true)} className="rounded-xl bg-violet-600 px-4 py-2 text-sm font-black text-white shadow disabled:cursor-not-allowed disabled:bg-slate-300">Compare now</button></div></div></div>}
+
+{comparisonOpen && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-3 backdrop-blur-sm" onClick={() => setComparisonOpen(false)}><div className="max-h-[92vh] w-full max-w-6xl overflow-hidden rounded-3xl bg-white shadow-2xl" onClick={(event) => event.stopPropagation()}><div className="flex items-center justify-between border-b border-slate-200 p-5"><div><h2 className="text-2xl font-black text-slate-950">Compare jobs</h2><p className="text-sm text-slate-600">See the important details side by side before you apply.</p></div><button type="button" onClick={() => setComparisonOpen(false)} className="rounded-full bg-slate-100 px-4 py-2 font-black text-slate-700">✕</button></div><div className="max-h-[72vh] overflow-auto p-4"><div className="grid min-w-[760px] gap-3" style={{ gridTemplateColumns: `150px repeat(${comparedJobs.length}, minmax(190px, 1fr))` }}><div/><>{comparedJobs.map((job) => <div key={comparedJobKey(job)} className="rounded-2xl bg-violet-50 p-4"><p className="text-lg font-black text-slate-950">{job.title}</p><p className="mt-1 text-sm font-bold text-violet-800">{job.company}</p><button type="button" onClick={() => setComparedJobs((items) => items.filter((item) => comparedJobKey(item) !== comparedJobKey(job)))} className="mt-3 text-xs font-bold text-rose-600">Remove</button></div>)}</>{[
+  ["Location", (job) => job.location],
+  ["Salary", (job) => job.salary],
+  ["Experience", (job) => job.experience],
+  ["Work style", (job) => `${job.mode} · ${job.type}`],
+  ["Last date", (job) => job.last_date],
+  ["Profile match", (job) => { const match = calculateJobMatch(job, candidateProfile); return match.score === null ? "Complete profile to score" : `${match.score}% match`; }],
+  ["Employer trust", (job) => jobTrustSignal(job).label],
+].map(([label, value]) => <React.Fragment key={label}><div className="flex items-center rounded-xl bg-slate-100 p-3 text-sm font-black text-slate-700">{label}</div>{comparedJobs.map((job) => <div key={`${label}-${comparedJobKey(job)}`} className="flex items-center rounded-xl border border-slate-200 p-3 text-sm font-semibold text-slate-800">{value(job)}</div>)}</React.Fragment>)}<div/><>{comparedJobs.map((job) => <button type="button" key={`view-${comparedJobKey(job)}`} onClick={() => { setComparisonOpen(false); navigate(`/jobs/${job.job_slug || job.id}`, { state: { job } }); }} className="rounded-xl bg-slate-950 px-4 py-3 text-sm font-black text-white hover:bg-violet-700">View job</button>)}</></div></div></div></div>}
 
       {/* ✅ GLOBAL MODAL (CORRECT PLACE) */}
 {selectedJob && (
