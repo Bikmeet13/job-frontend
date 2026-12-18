@@ -41,6 +41,7 @@ import { parseRecentlyViewedJobs, RECENT_JOBS_KEY } from "../utils/recentJobs";
 import { savedJobKey } from "../utils/savedJobs";
 import { calculateJobMatch } from "../utils/jobMatch";
 import { cleanJobResults } from "../utils/jobQuality";
+import { jobTrustSignal } from "../utils/jobTrust";
 
 const VISA_DESTINATIONS = [
   { code: "us", label: "United States", flag: "🇺🇸", detail: "H-1B, H-2 and employer pathways" },
@@ -1337,6 +1338,7 @@ localStorage.removeItem("profilePic");
 
            {displayedJobs.map((job) => {
   const profileMatch = calculateJobMatch(job, candidateProfile);
+  const trustSignal = jobTrustSignal(job);
   const applicationRecord = appliedApplicationMap[String(job.id)];
   const appId = applicationRecord?.id || localStorage.getItem(`app_${job.id}`);
   const savedKey = savedJobKey(job);
@@ -1414,6 +1416,8 @@ localStorage.removeItem("profilePic");
 
                 {/* 🏷️ Tags */}
                 <div className="mt-5 flex flex-wrap gap-2">
+
+                  <span className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-black ${trustSignal.level === "verified" || trustSignal.level === "verified-email" ? "bg-emerald-100 text-emerald-800 ring-1 ring-emerald-200" : trustSignal.level === "external" ? "bg-slate-100 text-slate-700" : "bg-blue-50 text-blue-800 ring-1 ring-blue-100"}`} title={trustSignal.detail}><BadgeCheck size={14}/>{trustSignal.label}</span>
 
                   {applicationRecord && <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-black text-emerald-800 ring-1 ring-emerald-200">✓ {applicationRecord.status || "Applied"}</span>}
 

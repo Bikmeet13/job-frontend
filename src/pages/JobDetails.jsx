@@ -8,6 +8,7 @@ import toast from "react-hot-toast";
 import { Flag, ShieldCheck, X } from "lucide-react";
 import { parseRecentlyViewedJobs, RECENT_JOBS_KEY, rememberRecentlyViewedJob } from "../utils/recentJobs";
 import { isExpiredJob, jobDeadlineLabel } from "../utils/jobQuality";
+import { jobTrustSignal } from "../utils/jobTrust";
 
 const JOBS_API = "https://humorous-fulfillment-production-1f5e.up.railway.app/api/jobs";
 
@@ -106,6 +107,7 @@ function JobDetails() {
 
   const deadlineExpired = isExpiredJob(job);
   const deadlineLabel = jobDeadlineLabel(job);
+  const trustSignal = jobTrustSignal(job);
   const applicationsEnabled = job.apply_enabled !== false && job.applyEnabled !== false && !deadlineExpired;
   const applyLink = job.applyLink || job.apply_link;
   const appliesWithMarketlence = ["email", "marketlence_email"].includes(job.application_method);
@@ -171,6 +173,7 @@ function JobDetails() {
             {isPremiumJob && <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-amber-200 bg-gradient-to-r from-amber-500 via-yellow-300 to-amber-600 px-4 py-2 text-xs font-black tracking-wider text-amber-950 shadow-lg shadow-amber-300/70">✦ PREMIUM FEATURED JOB <span className="rounded-full bg-white/50 px-2 py-0.5 text-[10px]">PRIORITY LISTING</span></div>}
             <div className="flex items-start gap-4"><CompanyLogo job={job} className="mt-1 h-16 w-16 shrink-0 rounded-2xl shadow-lg md:h-20 md:w-20"/><div><h1 className="break-words text-3xl font-bold text-gray-800 md:text-5xl">{job.title}</h1><p className="mt-4 text-xl font-semibold text-slate-700 md:text-2xl">{job.company}</p></div></div>
             <p className="mt-2 text-gray-500">Location: {job.location || "Not specified"}</p>
+            <div className={`mt-4 flex items-start gap-3 rounded-2xl border p-4 ${trustSignal.level === "verified" || trustSignal.level === "verified-email" ? "border-emerald-200 bg-emerald-50" : "border-blue-100 bg-blue-50"}`}><span className={`rounded-xl p-2 ${trustSignal.level === "verified" || trustSignal.level === "verified-email" ? "bg-emerald-100 text-emerald-700" : "bg-blue-100 text-blue-700"}`}><ShieldCheck size={21}/></span><div><p className="font-black text-slate-950">{trustSignal.label}</p><p className="mt-1 text-sm text-slate-600">{trustSignal.detail}</p></div></div>
             {deadlineLabel && <div className={`mt-4 inline-flex rounded-full px-4 py-2 text-sm font-black ${deadlineExpired ? "bg-rose-100 text-rose-800" : deadlineLabel.includes("today") || deadlineLabel.includes("tomorrow") ? "bg-amber-100 text-amber-900" : "bg-blue-50 text-blue-800"}`}>{deadlineLabel}</div>}
 
             <div className="mt-6 grid gap-3 sm:grid-cols-2">
