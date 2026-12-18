@@ -9,4 +9,13 @@ const resolveApplicationResume = ({ file, profileResume }) => {
   return { error: null, resume };
 };
 
-module.exports = { isPdfUpload, resolveApplicationResume };
+const applicationDeadlineOpen = (lastDate, now = Date.now()) => {
+  const raw = String(lastDate || "").trim();
+  if (!raw || /check|not disclosed|open until/i.test(raw)) return true;
+  const timestamp = /^\d{4}-\d{2}-\d{2}$/.test(raw)
+    ? Date.parse(`${raw}T23:59:59.999+05:30`)
+    : Date.parse(raw);
+  return !Number.isFinite(timestamp) || timestamp >= Number(now);
+};
+
+module.exports = { applicationDeadlineOpen, isPdfUpload, resolveApplicationResume };

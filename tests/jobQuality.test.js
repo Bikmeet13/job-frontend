@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cleanJobResults, isExpiredJob, isUsefulJobListing } from "../src/utils/jobQuality.js";
+import { cleanJobResults, isExpiredJob, isUsefulJobListing, jobDeadlineLabel } from "../src/utils/jobQuality.js";
 
 const now = Date.parse("2026-12-18T12:00:00.000Z");
 
@@ -8,6 +8,12 @@ test("expired jobs are hidden after their final application day", () => {
   assert.equal(isExpiredJob({ last_date: "2026-12-17" }, now), true);
   assert.equal(isExpiredJob({ last_date: "2026-12-18" }, now), false);
   assert.equal(isExpiredJob({ last_date: "Check company careers page" }, now), false);
+});
+
+test("deadline labels create honest urgency without closing early", () => {
+  assert.equal(jobDeadlineLabel({ last_date: "2026-12-18" }, Date.parse("2026-12-18T12:00:00Z")), "Closes today");
+  assert.equal(jobDeadlineLabel({ last_date: "2026-12-19" }, Date.parse("2026-12-18T12:00:00Z")), "Closes tomorrow");
+  assert.equal(jobDeadlineLabel({ last_date: "2026-12-17" }, now), "Applications closed");
 });
 
 test("generic scraped pages are not treated as jobs", () => {

@@ -7,6 +7,7 @@ import FeaturedJobsSection from "../components/FeaturedJobsSection";
 import toast from "react-hot-toast";
 import { Flag, ShieldCheck, X } from "lucide-react";
 import { parseRecentlyViewedJobs, RECENT_JOBS_KEY, rememberRecentlyViewedJob } from "../utils/recentJobs";
+import { isExpiredJob, jobDeadlineLabel } from "../utils/jobQuality";
 
 const JOBS_API = "https://humorous-fulfillment-production-1f5e.up.railway.app/api/jobs";
 
@@ -103,7 +104,9 @@ function JobDetails() {
     );
   }
 
-  const applicationsEnabled = job.apply_enabled !== false && job.applyEnabled !== false;
+  const deadlineExpired = isExpiredJob(job);
+  const deadlineLabel = jobDeadlineLabel(job);
+  const applicationsEnabled = job.apply_enabled !== false && job.applyEnabled !== false && !deadlineExpired;
   const applyLink = job.applyLink || job.apply_link;
   const appliesWithMarketlence = ["email", "marketlence_email"].includes(job.application_method);
   const isPremiumJob = Boolean(job.is_featured || job.feature_requested_plan || job.featureRequestedPlan);
@@ -168,6 +171,7 @@ function JobDetails() {
             {isPremiumJob && <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-amber-200 bg-gradient-to-r from-amber-500 via-yellow-300 to-amber-600 px-4 py-2 text-xs font-black tracking-wider text-amber-950 shadow-lg shadow-amber-300/70">✦ PREMIUM FEATURED JOB <span className="rounded-full bg-white/50 px-2 py-0.5 text-[10px]">PRIORITY LISTING</span></div>}
             <div className="flex items-start gap-4"><CompanyLogo job={job} className="mt-1 h-16 w-16 shrink-0 rounded-2xl shadow-lg md:h-20 md:w-20"/><div><h1 className="break-words text-3xl font-bold text-gray-800 md:text-5xl">{job.title}</h1><p className="mt-4 text-xl font-semibold text-slate-700 md:text-2xl">{job.company}</p></div></div>
             <p className="mt-2 text-gray-500">Location: {job.location || "Not specified"}</p>
+            {deadlineLabel && <div className={`mt-4 inline-flex rounded-full px-4 py-2 text-sm font-black ${deadlineExpired ? "bg-rose-100 text-rose-800" : deadlineLabel.includes("today") || deadlineLabel.includes("tomorrow") ? "bg-amber-100 text-amber-900" : "bg-blue-50 text-blue-800"}`}>{deadlineLabel}</div>}
 
             <div className="mt-6 grid gap-3 sm:grid-cols-2">
               <p><b>Salary:</b> {job.salary || "Not disclosed"}</p>
@@ -183,7 +187,7 @@ function JobDetails() {
               <p className="whitespace-pre-line leading-8 text-gray-700">{job.description || "No description available."}</p>
             </div>
 
-            {applyLink && !appliesWithMarketlence ? (
+            {applicationsEnabled && applyLink && !appliesWithMarketlence ? (
               <button onClick={handleExternalApply} className="mt-8 inline-flex items-center justify-center rounded-xl bg-green-600 px-8 py-3 font-semibold text-white transition hover:bg-green-700">
                 Apply on Company Website
               </button>
@@ -192,7 +196,7 @@ function JobDetails() {
                 {appliesWithMarketlence ? "Apply with Marketlence" : "Apply Now"}
               </button>
             ) : (
-              <div className="mt-8 inline-flex rounded-xl border border-amber-200 bg-amber-50 px-5 py-3 font-semibold text-amber-800">Applications are currently closed for this job.</div>
+              <div className="mt-8 inline-flex rounded-xl border border-amber-200 bg-amber-50 px-5 py-3 font-semibold text-amber-800">{deadlineExpired ? "The advertised application deadline has passed." : "Applications are currently closed for this job."}</div>
             )}
 
             {applicationsEnabled && showForm && <div ref={applyFormRef} className="mt-10"><ApplyForm job={job} /></div>}

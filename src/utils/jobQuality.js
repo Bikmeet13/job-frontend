@@ -17,10 +17,32 @@ const NON_JOB_TITLES = [
 export const isExpiredJob = (job, now = Date.now()) => {
   const raw = job.last_date || job.lastDate;
   if (!raw || /check|not disclosed|open until/i.test(String(raw))) return false;
-  const deadline = new Date(raw);
-  if (Number.isNaN(deadline.getTime())) return false;
-  deadline.setHours(23, 59, 59, 999);
-  return deadline.getTime() < Number(now);
+  const value = String(raw).trim();
+  const deadline = /^\d{4}-\d{2}-\d{2}$/.test(value)
+    ? Date.parse(`${value}T23:59:59.999+05:30`)
+    : Date.parse(value);
+  return Number.isFinite(deadline) && deadline < Number(now);
+};
+
+export const jobDeadlineLabel = (job, now = Date.now()) => {
+  const raw = job.last_date || job.lastDate;
+  if (!raw || /check|not disclosed/i.test(String(raw))) return "";
+  if (isExpiredJob(job, now)) return "Applications closed";
+  const value = String(raw).trim();
+  const deadline = /^\d{4}-\d{2}-\d{2}$/.test(value) ? Date.parse(`${value}T23:59:59.999+05:30`) : Date.parse(value);
+  if (!Number.isFinite(deadline)) return "";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    const indiaDateKey = (timestamp) => new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit",
+    }).format(new Date(timestamp));
+    if (value === indiaDateKey(now)) return "Closes today";
+    if (value === indiaDateKey(Number(now) + 86400000)) return "Closes tomorrow";
+  }
+  const days = Math.max(0, Math.ceil((deadline - Number(now)) / 86400000));
+  if (days === 0) return "Closes today";
+  if (days === 1) return "Closes tomorrow";
+  if (days <= 7) return `Closes in ${days} days`;
+  return `Apply by ${new Date(deadline).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}`;
 };
 
 export const isUsefulJobListing = (job) => {

@@ -3439,13 +3439,17 @@ app.post("/api/apply", verifyToken, upload.single("resume"), async (req, res) =>
     if (resolvedResume.error) return res.status(400).json({ error: resolvedResume.error });
     const resume = resolvedResume.resume;
 
-    const job = await db.query(`SELECT j.id, j.title, j.company, j.apply_enabled, j.apply_link, j.application_method, j.application_delivery_email, j.application_delivery_verified, j.employer_id, j.employer_status,
+    const job = await db.query(`SELECT j.id, j.title, j.company, j.apply_enabled, j.apply_link, j.application_method, j.application_delivery_email, j.application_delivery_verified, j.employer_id, j.employer_status, j.last_date,
       u.email AS employer_email, u.employer_email_verified
       FROM jobs j LEFT JOIN users u ON u.id=j.employer_id WHERE j.id=$1`, [jobId]);
     const selectedJob = job.rows[0];
+    const { applicationDeadlineOpen } = require("./services/applicationSubmission");
     const marketlenceManaged = ["email", "manage", "marketlence_email"].includes(selectedJob?.application_method);
     if (!selectedJob || selectedJob.apply_enabled === false || (!marketlenceManaged && selectedJob.apply_link) || (selectedJob.employer_id && selectedJob.employer_status !== "Live")) {
       return res.status(400).json({ error: "This job is not accepting applications on Marketlence Jobs." });
+    }
+    if (!applicationDeadlineOpen(selectedJob.last_date)) {
+      return res.status(409).json({ error: "The application deadline for this job has passed." });
     }
     const employerRecipient = selectedJob.application_method === "email" && selectedJob.employer_id && selectedJob.employer_email_verified
       ? selectedJob.employer_email
