@@ -39,6 +39,7 @@ import { isMarketlenceApply, isPostedWithin, jobRelevanceScore, matchesJobSearch
 import { applicationsByJob } from "../utils/applicationState";
 import { parseRecentlyViewedJobs, RECENT_JOBS_KEY } from "../utils/recentJobs";
 import { savedJobKey } from "../utils/savedJobs";
+import { calculateJobMatch } from "../utils/jobMatch";
 
 const VISA_DESTINATIONS = [
   { code: "us", label: "United States", flag: "🇺🇸", detail: "H-1B, H-2 and employer pathways" },
@@ -121,6 +122,11 @@ const [visaPreviewRemaining, setVisaPreviewRemaining] = useState(0);
 const [visaCountryFilter, setVisaCountryFilter] = useState("all");
 const [visaTitleFilter, setVisaTitleFilter] = useState("");
 const [visaCityFilter, setVisaCityFilter] = useState("");
+const [candidateProfile, setCandidateProfile] = useState(() => ({
+  skills: localStorage.getItem("skills") || "",
+  experience: localStorage.getItem("experience") || "",
+  location: localStorage.getItem("jobLocation") || "",
+}));
 
   const [selectedJob, setSelectedJob] = useState(null);
   const [showContactDetails, setShowContactDetails] = useState(false);
@@ -140,6 +146,24 @@ const [recentlyViewedJobs, setRecentlyViewedJobs] = useState(() => parseRecently
       setShowPremiumResourceCheckout(true);
     }
   }, [location.search]);
+
+  useEffect(() => {
+    if (!token || role !== "user") return;
+    axios.get("https://humorous-fulfillment-production-1f5e.up.railway.app/api/profile", {
+      headers: { Authorization: `Bearer ${token}` },
+    }).then(({ data }) => {
+      const profile = {
+        skills: data?.skills || localStorage.getItem("skills") || "",
+        experience: data?.experience || localStorage.getItem("experience") || "",
+        summary: data?.summary || "",
+        title: data?.title || "",
+        location: data?.location || localStorage.getItem("jobLocation") || "",
+      };
+      setCandidateProfile(profile);
+      if (profile.skills) localStorage.setItem("skills", profile.skills);
+      if (profile.experience) localStorage.setItem("experience", profile.experience);
+    }).catch(() => {});
+  }, [role, token]);
 
   const loadVisaJobs = async (isPaidAccess = hasPremiumResourceAccess) => {
     const config = { headers: { Authorization: `Bearer ${token}` } };
@@ -615,6 +639,10 @@ localStorage.setItem(
     if (sortFilter === "oldest") return getPostedTime(a) - getPostedTime(b);
     if (sortFilter === "deadline") return getDeadlineTime(a) - getDeadlineTime(b);
     if (sortFilter === "relevance") {
+      if (token && role === "user" && candidateProfile.skills) {
+        const profileOrder = (calculateJobMatch(b, candidateProfile).score || 0) - (calculateJobMatch(a, candidateProfile).score || 0);
+        if (profileOrder) return profileOrder;
+      }
       const relevance = jobRelevanceScore(b, search, locationFilter) - jobRelevanceScore(a, search, locationFilter);
       if (relevance) return relevance;
     }
@@ -1245,7 +1273,7 @@ localStorage.removeItem("profilePic");
         : "bg-white text-black border-gray-300"
     }`}
   >
-    <option value="relevance">Best match</option>
+    <option value="relevance">{token && role === "user" && candidateProfile.skills ? "Best match for me" : "Best match"}</option>
     <option value="newest">Newest posted</option>
     <option value="oldest">Oldest posted</option>
     <option value="deadline">Closing soon</option>
@@ -1291,6 +1319,8 @@ localStorage.removeItem("profilePic");
 
       <div id="job-results" className="mx-auto mt-10 w-full max-w-7xl scroll-mt-28">
 
+       {!visaViewActive && token && role === "user" && <div className="mb-5 overflow-hidden rounded-2xl border border-violet-200 bg-gradient-to-r from-violet-50 via-white to-blue-50 p-5 shadow-sm"><div className="flex flex-wrap items-center justify-between gap-4"><div className="flex items-start gap-3"><span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-violet-600 text-white shadow-md"><Sparkles size={21}/></span><div><p className="font-black text-slate-950">Instant profile matching</p><p className="mt-1 max-w-2xl text-sm leading-6 text-slate-600">{candidateProfile.skills ? "Jobs are ranked using your saved skills, experience, and preferred location. Open any score to see what matches and what to strengthen." : "Add your skills once and MarketLence will rank every job for you—no repeated résumé uploads."}</p></div></div>{!candidateProfile.skills && <button type="button" onClick={() => navigate("/profile")} className="rounded-xl bg-violet-600 px-4 py-2.5 text-sm font-black text-white shadow hover:bg-violet-700">Complete profile</button>}</div></div>}
+
        {new URLSearchParams(location.search).get("matched") === "1" && <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-5 py-4 text-emerald-950 shadow-sm"><div><p className="font-black">Your matching jobs are ready</p><p className="mt-1 text-sm text-emerald-800">Results use your chosen role, location, and work-style preferences.</p></div><button onClick={() => navigate("/candidate/job-alerts")} className="rounded-xl bg-white px-4 py-2 text-sm font-black text-emerald-800 shadow-sm">Edit preferences</button></div>}
 
        {!visaViewActive && <FeaturedJobsSection placement="homepage" limit={8} location={locationFilter} country={country} countryName={countryNames[country]} category={jobCategoryFilter} query={search} />}
@@ -1305,6 +1335,7 @@ localStorage.removeItem("profilePic");
           <><div className="grid grid-cols-1 gap-5 md:grid-cols-2 md:gap-8">
 
            {displayedJobs.map((job) => {
+  const profileMatch = calculateJobMatch(job, candidateProfile);
   const applicationRecord = appliedApplicationMap[String(job.id)];
   const appId = applicationRecord?.id || localStorage.getItem(`app_${job.id}`);
   const savedKey = savedJobKey(job);
@@ -1341,6 +1372,7 @@ localStorage.removeItem("profilePic");
         {postedDate}
       </div>
       {isPremiumJob && <span className="absolute right-4 top-4 inline-flex items-center gap-1 rounded-full border border-amber-200 bg-gradient-to-r from-amber-500 via-yellow-300 to-amber-600 px-3 py-1.5 text-xs font-black tracking-wide text-slate-950 shadow-lg shadow-amber-300/80">✦ PREMIUM FEATURED</span>}
+      {!isPremiumJob && profileMatch.score !== null && <span className={`absolute right-4 top-4 inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-black shadow-sm ${profileMatch.score >= 75 ? "bg-emerald-100 text-emerald-800 ring-1 ring-emerald-200" : profileMatch.score >= 55 ? "bg-blue-100 text-blue-800 ring-1 ring-blue-200" : "bg-slate-100 text-slate-700 ring-1 ring-slate-200"}`}><Sparkles size={13}/>{profileMatch.score}% match</span>}
 
                 {/* 🖼️ Logo + Info */}
                 <div className="flex min-w-0 items-start gap-3 sm:gap-4">
@@ -1373,6 +1405,7 @@ localStorage.removeItem("profilePic");
   <p className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 font-semibold text-zinc-800 backdrop-blur"><span className="block text-[10px] uppercase tracking-wide text-zinc-500">Experience</span>{job.experience || "Not specified"}</p>
 </div>
 {job.skills && <p className="mt-3 line-clamp-1 text-xs text-zinc-800"><span className="font-bold text-black">Skills:</span> {job.skills}</p>}
+{profileMatch.score !== null && <div className="mt-3 rounded-xl border border-violet-100 bg-violet-50/70 p-3 text-xs"><div className="flex items-center justify-between gap-2"><b className="text-violet-950">Why you match</b><span className="font-black text-violet-700">{profileMatch.score}%</span></div>{profileMatch.matchedSkills.length > 0 && <p className="mt-1.5 line-clamp-2 text-emerald-800"><b>Matched:</b> {profileMatch.matchedSkills.join(", ")}</p>}{profileMatch.missingSkills.length > 0 && <p className="mt-1 line-clamp-2 text-slate-600"><b>Worth learning:</b> {profileMatch.missingSkills.join(", ")}</p>}</div>}
 <p className="mt-3 inline-flex w-fit rounded-full bg-amber-50 px-3 py-1 text-xs font-bold text-zinc-800 ring-1 ring-amber-200">Last date: {lastDateLabel}</p>
                   </div>
 
@@ -1466,80 +1499,7 @@ localStorage.removeItem("profilePic");
 </button>
                 </div>
 
-{/* 🤖 Resume Match */}
-<div className="mt-3">
-
-  <input
-  type="file"
-  accept=".pdf"
-  className="mb-3 block min-w-0 max-w-full text-sm"
-
-  onClick={(e) => e.stopPropagation()}
-
-  onChange={async (e) => {
-
-    e.stopPropagation();
-
-    const file = e.target.files[0];
-
-    if (!file) return;
-
-    const formData = new FormData();
-
-    formData.append("resume", file);
-
-    formData.append(
-      "jobSkills",
-      job.skills || ""
-    );
-
-    formData.append("jobId", job.id);
-
-    try {
-
-      const res = await fetch(
-        "https://humorous-fulfillment-production-1f5e.up.railway.app/api/resume-match",
-        {
-          method: "POST",
-          body: formData
-        }
-      );
-
-      if (!res.ok) {
-
-  const errorText = await res.text();
-
-  console.log("SERVER ERROR:", errorText);
-
-  throw new Error(errorText);
-
-}
-
-const data = await res.json();
-
-      toast.success(
-        `Resume Match: ${data.score}% 🔥`
-      );
-
-    } catch (err) {
-
-      console.log(err);
-
-      toast.error("Match failed ❌");
-
-    }
-
-  }}
-/>
-
-  <button
-  onClick={(e) => e.stopPropagation()}
-    className="glass-resume-match w-full py-3 font-semibold transition"
-  >
-    Check Resume Match 🤖
-  </button>
-
-</div>
+{profileMatch.score === null && <button type="button" onClick={(event) => { event.stopPropagation(); navigate(token ? "/profile" : "/signup", { state: { from: "/jobs" } }); }} className="glass-resume-match mt-3 w-full py-3 font-semibold transition">Get my instant match score ✨</button>}
 
                 
               </motion.div>
