@@ -3433,9 +3433,11 @@ app.post("/api/apply", verifyToken, upload.single("resume"), async (req, res) =>
     if (!jobId) return res.status(400).json({ error: "Job ID is missing." });
     if (mobile.replace(/\D/g, "").length < 7) return res.status(400).json({ error: "Enter a valid mobile number." });
     if (String(req.body.consent || "") !== "true") return res.status(400).json({ error: "Please confirm that Marketlence may share your application with this employer." });
-    if (!req.file || (req.file.mimetype !== "application/pdf" && !String(req.file.originalname || "").toLowerCase().endsWith(".pdf"))) return res.status(400).json({ error: "Please upload your resume as a PDF." });
-
-    const resume = req.file ? req.file.path : null;
+    const candidateProfile = await db.query("SELECT resume_url FROM users WHERE id=$1", [req.user.id]);
+    const { resolveApplicationResume } = require("./services/applicationSubmission");
+    const resolvedResume = resolveApplicationResume({ file: req.file, profileResume: candidateProfile.rows[0]?.resume_url });
+    if (resolvedResume.error) return res.status(400).json({ error: resolvedResume.error });
+    const resume = resolvedResume.resume;
 
     const job = await db.query(`SELECT j.id, j.title, j.company, j.apply_enabled, j.apply_link, j.application_method, j.application_delivery_email, j.application_delivery_verified, j.employer_id, j.employer_status,
       u.email AS employer_email, u.employer_email_verified

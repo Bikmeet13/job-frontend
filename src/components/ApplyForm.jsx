@@ -14,15 +14,22 @@ function ApplyForm({ job }) {
   const [email, setEmail] = useState("");
   const [mobile, setMobile] = useState("");
   const [consent, setConsent] = useState(false);
+  const [savedResume, setSavedResume] = useState("");
+  const [profileLoading, setProfileLoading] = useState(true);
   
   console.log("JOB ID RECEIVED:", jobId);
 
  useEffect(() => {
-  const name = localStorage.getItem("username");
-  const email = localStorage.getItem("email");
-
-  setName(name || "");
-  setEmail(email || "");
+  const storedName = localStorage.getItem("username");
+  const storedEmail = localStorage.getItem("email");
+  const token = localStorage.getItem("token");
+  setName(storedName || "");
+  setEmail(storedEmail || "");
+  setMobile(localStorage.getItem("candidateMobile") || "");
+  if (!token) { setProfileLoading(false); return; }
+  axios.get("https://humorous-fulfillment-production-1f5e.up.railway.app/api/profile", {
+    headers: { Authorization: `Bearer ${token}` },
+  }).then(({ data }) => setSavedResume(data?.resume_url || "")).catch(() => {}).finally(() => setProfileLoading(false));
 }, []);
 
   const handleSubmit = async (e) => {
@@ -35,8 +42,8 @@ function ApplyForm({ job }) {
     return;
   }
   
-if (!file) {
-    alert("Please upload your resume as a PDF.");
+if (!file && !savedResume) {
+    alert("Add a PDF resume here or save one to your profile first.");
     return;
   }
 
@@ -73,6 +80,7 @@ try {
 );
 
 localStorage.setItem(`app_${jobId}`, res.data.applicationId);
+localStorage.setItem("candidateMobile", mobile.trim());
 
   alert("Application submitted. You can track every update in your dashboard.");
   navigate("/dashboard");
@@ -137,14 +145,6 @@ localStorage.setItem(`app_${jobId}`, res.data.applicationId);
   </div>
 </div>
 
-          {/* Email */}
-          <input
-            type="email"
-            value={email}
-            readOnly
-            className="p-3 border rounded-lg bg-gray-100"
-          />
-
           <input
             type="tel"
             value={mobile}
@@ -154,9 +154,13 @@ localStorage.setItem(`app_${jobId}`, res.data.applicationId);
             className="p-3 border rounded-lg"
           />
 
-          {/* Resume Upload */}
-          <label className="cursor-pointer border p-4 rounded-xl text-center hover:bg-gray-50 transition">
-            📄 {file ? file.name : "Upload Resume"}
+          <div className={`rounded-xl border p-4 ${savedResume && !file ? "border-emerald-200 bg-emerald-50" : "border-slate-200 bg-slate-50"}`}>
+            <div className="flex items-start justify-between gap-3"><div><p className="font-bold text-slate-900">Resume</p><p className="mt-1 text-sm text-slate-600">{profileLoading ? "Checking your candidate profile…" : file ? `Using ${file.name}` : savedResume ? "Your saved profile resume is ready to send." : "No resume is saved yet."}</p></div>{savedResume && !file && <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-black text-emerald-800">Ready</span>}</div>
+            {savedResume && !file && <a href={savedResume} target="_blank" rel="noreferrer" className="mt-3 inline-block text-sm font-bold text-emerald-700 underline">Review saved resume</a>}
+          </div>
+
+          <label className="cursor-pointer rounded-xl border border-dashed border-blue-300 p-4 text-center font-semibold text-blue-700 transition hover:bg-blue-50">
+            📄 {file ? "Choose a different PDF" : savedResume ? "Use a different resume for this job" : "Upload resume PDF"}
 
             <input
               type="file"
@@ -174,10 +178,10 @@ localStorage.setItem(`app_${jobId}`, res.data.applicationId);
           {/* Submit */}
           <button
             type="submit"
-            disabled={loading}
+            disabled={loading || profileLoading}
             className="bg-blue-600 hover:bg-blue-700 text-white py-3 rounded-xl font-semibold transition"
           >
-            {loading ? "Submitting..." : "Submit Application 🚀"}
+            {profileLoading ? "Preparing application…" : loading ? "Submitting..." : savedResume && !file ? "Apply with saved profile 🚀" : "Submit Application 🚀"}
           </button>
 
         </form>
