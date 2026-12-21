@@ -9,6 +9,7 @@ import { Flag, ShieldCheck, X } from "lucide-react";
 import { parseRecentlyViewedJobs, RECENT_JOBS_KEY, rememberRecentlyViewedJob } from "../utils/recentJobs";
 import { isExpiredJob, jobDeadlineLabel } from "../utils/jobQuality";
 import { jobTrustSignal } from "../utils/jobTrust";
+import { rankSimilarJobs } from "../utils/similarJobs";
 
 const JOBS_API = "https://humorous-fulfillment-production-1f5e.up.railway.app/api/jobs";
 
@@ -71,20 +72,7 @@ function JobDetails() {
 
   const relatedJobs = useMemo(() => {
     if (!job) return [];
-    const currentCategory = String(job.job_category || job.jobCategory || "").toLowerCase();
-    const currentLocation = String(job.location || "").toLowerCase();
-
-    return allJobs
-      .filter((item) => String(item.id) !== String(job.id))
-      .map((item) => ({
-        item,
-        score:
-          (currentCategory && String(item.job_category || item.jobCategory || "").toLowerCase() === currentCategory ? 2 : 0) +
-          (currentLocation && String(item.location || "").toLowerCase() === currentLocation ? 1 : 0),
-      }))
-      .sort((a, b) => b.score - a.score)
-      .slice(0, 4)
-      .map(({ item }) => item);
+    return rankSimilarJobs(job, allJobs, { limit: 4 });
   }, [allJobs, job]);
 
   const openFilteredJobs = (event) => {
@@ -210,11 +198,12 @@ function JobDetails() {
           <aside className="h-fit rounded-2xl bg-white p-5 shadow-sm xl:sticky xl:top-24">
             <h2 className="mb-4 text-lg font-bold text-gray-800">Similar jobs</h2>
             <div className="space-y-3">
-              {relatedJobs.map((relatedJob) => (
-                <button key={`${relatedJob.source || "internal"}-${relatedJob.id}`} onClick={() => navigate(`/jobs/${relatedJob.id}`)} className="w-full rounded-xl border p-4 text-left transition hover:border-blue-400 hover:bg-blue-50">
+              {relatedJobs.map(({ job: relatedJob, reasons }) => (
+                <button key={`${relatedJob.source || "internal"}-${relatedJob.id}`} onClick={() => navigate(`/jobs/${relatedJob.job_slug || relatedJob.id}`, { state: { job: relatedJob } })} className="w-full rounded-xl border border-slate-200 p-4 text-left transition hover:-translate-y-0.5 hover:border-blue-400 hover:bg-blue-50 hover:shadow-md">
                   <p className="font-bold text-gray-800">{relatedJob.title}</p>
                   <p className="mt-1 text-sm font-medium text-slate-600">{relatedJob.company}</p>
-                  <p className="mt-1 text-xs text-gray-500">{relatedJob.location}</p>
+                  <p className="mt-1 text-xs text-gray-500">{relatedJob.location || "Location not specified"} · {relatedJob.mode || "Onsite"}</p>
+                  <div className="mt-2 flex flex-wrap gap-1">{reasons.slice(0, 2).map((reason) => <span key={reason} className="rounded-full bg-blue-100 px-2 py-1 text-[10px] font-bold text-blue-800">{reason}</span>)}</div>
                 </button>
               ))}
               {relatedJobs.length === 0 && <p className="text-sm text-gray-500">No similar jobs available yet.</p>}
