@@ -46,6 +46,7 @@ const {
 } = require("multer-storage-cloudinary");
 
 const { Resend } = require("resend");
+const nodemailer = require("nodemailer");
 const { sendEmailOrThrow } = require("./services/emailDelivery");
 const {
   createReferralCode,
@@ -61,6 +62,16 @@ const { normalizeJobReportReason, normalizeJobReportStatus } = require("./servic
 const { normalizeSavedJobTarget } = require("./services/savedJobs");
 
 const resend = new Resend(process.env.RESEND_API_KEY);
+const smtpTransport = process.env.EMAIL_USER && process.env.EMAIL_PASS ? nodemailer.createTransport({
+  host: "smtp.hostinger.com",
+  port: 465,
+  secure: true,
+  auth: { user: process.env.EMAIL_USER, pass: process.env.EMAIL_PASS },
+  connectionTimeout: 10000,
+  greetingTimeout: 10000,
+  socketTimeout: 15000,
+}) : null;
+const sendMarketlenceEmail = (message) => sendEmailOrThrow(resend, message, { smtpTransport, smtpFrom: process.env.EMAIL_USER });
 
 const db = require("./db");
 const { getFeaturedJobs } = require("./services/featuredJobs");
@@ -1666,13 +1677,13 @@ async function sendVisaReferralQualifiedEmails(payout) {
   const planName = premiumResourcePlans[payout.plan_id]?.name || payout.plan_id;
   const referrerName = emailSafe(payout.referrer_name || "there");
   const sharedStyle = "font-family:Arial,sans-serif;max-width:620px;margin:auto;color:#172033";
-  const referrerEmail = sendEmailOrThrow(resend, {
+  const referrerEmail = sendMarketlenceEmail({
     from: "Marketlence Jobs <care@marketlence.com>",
     to: payout.referrer_email,
     subject: "You earned ₹" + rewardRupees + " from a Visa Jobs referral",
     html: '<div style="' + sharedStyle + '"><h1 style="color:#4f46e5">MarketLence Jobs</h1><p>Hi ' + referrerName + ',</p><h2>Your referral subscribed successfully</h2><p>You earned <b>₹' + rewardRupees + '</b> after your referral purchased <b>' + emailSafe(planName) + '</b>.</p><p>The reward is now pending and will be credited to your registered UPI ID shortly.</p><p style="font-size:12px;color:#64748b">Referral code: ' + emailSafe(payout.referral_code) + ' · Reward reference: ' + payout.id + '</p></div>',
   });
-  const ownerEmail = sendEmailOrThrow(resend, {
+  const ownerEmail = sendMarketlenceEmail({
     from: "Marketlence Jobs <care@marketlence.com>",
     to: referralAdminEmail,
     subject: "Referral payout pending — ₹" + rewardRupees + " to " + payout.referrer_email,
@@ -1931,7 +1942,7 @@ app.post("/api/employers/send-email-otp", async (req, res) => {
 
   const code = crypto.randomInt(100000, 1000000).toString();
   try {
-    await sendEmailOrThrow(resend, {
+    await sendMarketlenceEmail({
       from: "Marketlence Jobs <care@marketlence.com>",
       to: email,
       subject: "Verify your Marketlence employer email",
@@ -3523,7 +3534,7 @@ app.post("/api/apply", verifyToken, upload.single("resume"), async (req, res) =>
       // an arbitrary address entered by an unverified third party.
       (async () => {
         try {
-          await sendEmailOrThrow(resend, {
+          await sendMarketlenceEmail({
             from: "Marketlence Jobs <care@marketlence.com>",
             to: deliveryRecipient,
             reply_to: email,
@@ -4289,7 +4300,7 @@ app.post("/api/send-email-otp", async (req, res) => {
   const otp = Math.floor(100000 + Math.random() * 900000);
 
     try {
-    await sendEmailOrThrow(resend, {
+    await sendMarketlenceEmail({
       from: "Marketlence Jobs <care@marketlence.com>",
       to: cleanEmail,
       subject: "Your MarketLence Jobs verification code",
