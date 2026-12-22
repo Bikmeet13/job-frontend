@@ -5,6 +5,7 @@ import toast from "react-hot-toast";
 import { useLocation, useNavigate } from "react-router-dom";
 import { trackSignup, trackSignupFunnel } from "../utils/signupTracking";
 import { isInAppBrowser, safeStorageSet } from "../utils/browserCompatibility";
+import { retryTransientServiceRequest } from "../utils/serviceRetry";
 
 const API = "https://humorous-fulfillment-production-1f5e.up.railway.app/api";
 
@@ -63,7 +64,7 @@ export default function Signup() {
     if (problem) return toast.error(problem);
     setBusy("send");
     try {
-      const { data } = await axios.post(`${API}/send-email-otp`, { email: form.email.trim() });
+      const { data } = await retryTransientServiceRequest(() => axios.post(`${API}/send-email-otp`, { email: form.email.trim() }));
       setOtpSent(true);
       trackSignupFunnel("signup_otp_sent", { account_type: "candidate", signup_surface: signupSurface });
       toast.success(data.message || "Verification code sent");

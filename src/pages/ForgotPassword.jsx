@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import axios from "axios";
 import toast from "react-hot-toast";
+import { retryTransientServiceRequest } from "../utils/serviceRetry";
 
 const API_URL = "https://humorous-fulfillment-production-1f5e.up.railway.app/api";
 
@@ -37,7 +38,7 @@ function ForgotPassword() {
     if (!emailIsValid) return toast.error("Enter a valid email address first.");
     setSending(true);
     try {
-      await axios.post(`${API_URL}/send-email-otp`, { email: normalizedEmail });
+      await retryTransientServiceRequest(() => axios.post(`${API_URL}/send-email-otp`, { email: normalizedEmail }));
       setOtpSent(true);
       setResendSeconds(45);
       toast.success("Your verification code has been sent.");

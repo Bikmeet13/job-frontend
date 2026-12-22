@@ -4,6 +4,7 @@ import toast from "react-hot-toast";
 import { useNavigate, Link } from "react-router-dom";
 import { GoogleLogin } from "@react-oauth/google";
 import { trackSignup } from "../utils/signupTracking";
+import { retryTransientServiceRequest } from "../utils/serviceRetry";
 
 const API = "https://humorous-fulfillment-production-1f5e.up.railway.app/api";
 const field = "w-full rounded-xl border border-slate-300 px-3 py-3 outline-none focus:border-blue-500";
@@ -35,7 +36,7 @@ export default function EmployerAuth({ login = false }) {
   const sendVerificationCode = async () => {
     if (!/^\S+@\S+\.\S+$/.test(form.email.trim())) return toast.error("Enter your work email first.");
     setSendingCode(true);
-    try { const { data } = await axios.post(`${API}/employers/send-email-otp`, { email: form.email }); toast.success(data.message); }
+    try { const { data } = await retryTransientServiceRequest(() => axios.post(`${API}/employers/send-email-otp`, { email: form.email })); toast.success(data.message); }
     catch (error) { toast.error(error.response?.data?.error || "Could not send the verification code."); }
     finally { setSendingCode(false); }
   };
